@@ -1,5 +1,13 @@
 import mongoose, { Document, Schema } from 'mongoose';
 
+export interface IPagoDetalle {
+    monto: number;
+    fecha?: Date;
+    metodo?: string;
+    comprobante?: string;
+    nota?: string;
+}
+
 export interface IPersonaDetallada extends Document {
     nombre: string;
     apellido: string;
@@ -26,6 +34,9 @@ export interface IPersonaDetallada extends Document {
     metodoPago?: string;
     montoPago?: number;
     comprobantePago?: string;
+    costoTotal?: number;
+    saldoPendiente?: number;
+    pagos?: IPagoDetalle[];
     esComandante?: boolean;
     createdAt?: Date;
     updatedAt?: Date;
@@ -150,6 +161,21 @@ const PersonaDetalladaSchema: Schema = new Schema({
         type: String,
         required: false
     },
+    costoTotal: {
+        type: Number,
+        default: 50
+    },
+    saldoPendiente: {
+        type: Number,
+        default: 50
+    },
+    pagos: [{
+        monto: { type: Number, required: true },
+        fecha: { type: Date, default: Date.now },
+        metodo: { type: String, trim: true },
+        comprobante: { type: String },
+        nota: { type: String, trim: true }
+    }],
     esComandante: {
         type: Boolean,
         default: false

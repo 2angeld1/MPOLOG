@@ -16,9 +16,11 @@ import { createServer } from 'http';
 import { initSocket } from './utils/socket';
 import { seedRoles } from './seeders/roleSeeder';
 import { seedUsers } from './seeders/userSeeder';
-import { getTeenFormHtml, getMentorClubFormHtml, getCampamentoFormHtml, getConvencionFormHtml, getRangerChefFormHtml, getPicnicFormHtml } from './utils/htmlForm';
+import { getTeenFormHtml, getMentorClubFormHtml, getCampamentoFormHtml, getConvencionFormHtml, getRangerChefFormHtml } from './utils/htmlForm';
+import { getPicnicFormHtml } from './utils/campamentoFormHtml';
 import { getCarnetHtml } from './utils/carnetHtml';
-import { getTablaNinosHtml, getCampamentoTableHtml, getConvencionTableHtml, getRangerChefTableHtml, getPicnicTableHtml } from './utils/tablaHtml';
+import { getTablaNinosHtml, getCampamentoTableHtml, getConvencionTableHtml, getRangerChefTableHtml } from './utils/tablaHtml';
+import { getPicnicTableHtml } from './utils/campamentoTableHtml';
 import PersonaDetallada from './models/PersonaDetallada';
 
 const app = express();
@@ -73,8 +75,8 @@ app.use('/api/notificaciones', notificationRoutes);
 app.use('/api/registro-detallado', registroDetalladoRoutes);
 
 
-// Ruta de registro público Picnic con Propósito (y alias para compatibilidad)
-app.get(['/registro-picnic', '/registro-picnic-con-proposito', '/registro-teen', '/registro-imagen'], (req, res) => {
+// Ruta de registro público Picnic / Campamento (y alias para compatibilidad)
+app.get(['/registro-picnic', '/registro-picnic-con-proposito', '/registro-teen', '/registro-imagen', '/registro-campamento-2026', '/registro-campamento-jovenes'], (req, res) => {
     res.send(getPicnicFormHtml());
 });
 
@@ -106,11 +108,11 @@ app.get('/registro-juegos', (req, res) => {
     res.send(getConvencionFormHtml());
 });
 
-// Directorio HTML de Picnic con Propósito (y alias)
-app.get(['/directorio-picnic', '/directorio-picnic-con-proposito', '/directorio-teen', '/directorio-imagen'], async (req, res) => {
+// Directorio HTML de Campamento / Picnic (y alias)
+app.get(['/directorio-picnic', '/directorio-picnic-con-proposito', '/directorio-teen', '/directorio-imagen', '/directorio-campamento-2026', '/directorio-campamento-jovenes'], async (req, res) => {
     try {
         const personas = await PersonaDetallada.find({ 
-            departamento: { $in: ['Picnic con Propósito', 'Picnic', 'picnic'] } 
+            departamento: { $in: ['Campamento', 'Campamento 2026', 'Picnic con Propósito', 'Picnic', 'picnic'] } 
         }).sort({ createdAt: -1, nombre: 1 });
         const host = req.get('host') || 'localhost:5000';
         const protocol = req.protocol;

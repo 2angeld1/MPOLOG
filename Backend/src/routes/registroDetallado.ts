@@ -8,7 +8,8 @@ import {
     marcarAsistencia,
     actualizarPersonaPublico,
     eliminarPersonaPublico,
-    obtenerCuposConvencion
+    obtenerCuposConvencion,
+    agregarAbonoPublico
 } from '../controllers/registroDetalladoController';
 import { auth } from '../middleware/auth';
 import { checkRole } from '../middleware/checkRole';
@@ -22,6 +23,7 @@ const ROLES_REGISTRO = ['superadmin', 'jef teen', 'mentor club'];
 router.get('/cupos-convencion', obtenerCuposConvencion);
 router.post('/publico', crearPersonaPublico);
 router.put('/publico/:id', actualizarPersonaPublico);
+router.post('/publico/:id/abono', agregarAbonoPublico);
 router.delete('/publico/:id', eliminarPersonaPublico);
 
 // Todas las rutas siguientes requieren autenticación + rol

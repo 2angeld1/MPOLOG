@@ -49,9 +49,57 @@ export const crearPersonaDetallada = async (req: Request, res: Response) => {
 const normalizeText = (str: string = '') => 
     str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
+const processPagos = async (
+    pagosInput?: any[],
+    montoPago?: number,
+    comprobantePago?: string,
+    metodoPago?: string,
+    costoTotalInput?: number
+) => {
+    let pagosList: any[] = [];
+    if (Array.isArray(pagosInput) && pagosInput.length > 0) {
+        for (const p of pagosInput) {
+            let compUrl = p.comprobante;
+            if (compUrl && (compUrl.startsWith('data:image') || compUrl.startsWith('data:application/pdf'))) {
+                compUrl = await uploadImage(compUrl, 'comprobantes_pago');
+            }
+            pagosList.push({
+                monto: parseFloat(p.monto) || 0,
+                metodo: p.metodo || metodoPago || 'Yappy',
+                comprobante: compUrl || undefined,
+                fecha: p.fecha ? new Date(p.fecha) : new Date(),
+                nota: p.nota || ''
+            });
+        }
+    } else if (montoPago !== undefined && montoPago !== null && !isNaN(Number(montoPago)) && Number(montoPago) > 0) {
+        const compUrl = await uploadImage(comprobantePago, 'comprobantes_pago');
+        pagosList.push({
+            monto: parseFloat(String(montoPago)) || 0,
+            metodo: metodoPago || 'Yappy',
+            comprobante: compUrl || undefined,
+            fecha: new Date(),
+            nota: 'Pago inicial'
+        });
+    }
+
+    const costo = (costoTotalInput !== undefined && costoTotalInput !== null && !isNaN(Number(costoTotalInput)))
+        ? Number(costoTotalInput)
+        : 50;
+
+    const totalPagado = pagosList.reduce((acc, curr) => acc + (curr.monto || 0), 0);
+    const saldo = Math.max(0, costo - totalPagado);
+
+    return {
+        pagos: pagosList,
+        costoTotal: costo,
+        saldoPendiente: saldo,
+        totalPagado
+    };
+};
+
 export const crearPersonaPublico = async (req: Request, res: Response) => {
     try {
-        const { nombre, apellido, telefono, sexo, departamento, edad, escuela, tipoSangre, nombrePadres, correo, tallaSueter, grupo, adultoResponsable, direccion, alergiasMedicamentos, foto, ministerio, asistenciaFamilia, miembrosFamilia, necesitaTransporte, metodoPago, montoPago, comprobantePago, esComandante } = req.body;
+        const { nombre, apellido, telefono, sexo, departamento, edad, escuela, tipoSangre, nombrePadres, correo, tallaSueter, grupo, adultoResponsable, direccion, alergiasMedicamentos, foto, ministerio, asistenciaFamilia, miembrosFamilia, necesitaTransporte, metodoPago, montoPago, comprobantePago, esComandante, costoTotal, pagos } = req.body;
 
         // Validar cupos para Convención / Juegos
         const deptNorm = normalizeText(departamento || '');
@@ -97,6 +145,8 @@ export const crearPersonaPublico = async (req: Request, res: Response) => {
         const fotoUrl = await uploadImage(foto, 'kids_profiles');
         const comprobanteUrl = await uploadImage(comprobantePago, 'comprobantes_pago');
 
+        const pagosProcesados = await processPagos(pagos, montoPago, comprobanteUrl || comprobantePago, metodoPago, costoTotal);
+
         const persona = new PersonaDetallada({
             nombre,
             apellido,
@@ -112,15 +162,18 @@ export const crearPersonaPublico = async (req: Request, res: Response) => {
             adultoResponsable,
             direccion,
             alergiasMedicamentos,
-            departamento: departamento || 'Teen',
+            departamento: departamento || 'Campamento',
             foto: fotoUrl,
             ministerio,
             asistenciaFamilia,
             miembrosFamilia,
             necesitaTransporte,
             metodoPago,
-            montoPago,
-            comprobantePago: comprobanteUrl,
+            montoPago: pagosProcesados.totalPagado > 0 ? pagosProcesados.totalPagado : montoPago,
+            comprobantePago: comprobanteUrl || (pagosProcesados.pagos[0]?.comprobante),
+            costoTotal: pagosProcesados.costoTotal,
+            saldoPendiente: pagosProcesados.saldoPendiente,
+            pagos: pagosProcesados.pagos,
             esComandante: !!esComandante
         });
 
@@ -179,15 +232,39 @@ export const eliminarPersonaDetallada = async (req: Request, res: Response) => {
 export const actualizarPersonaPublico = async (req: Request, res: Response) => {
     try {
         const { id } = req.params;
-        const { nombre, apellido, telefono, sexo, departamento, edad, escuela, tipoSangre, nombrePadres, correo, tallaSueter, grupo, adultoResponsable, direccion, alergiasMedicamentos, foto, ministerio, asistenciaFamilia, miembrosFamilia, necesitaTransporte, metodoPago, montoPago, comprobantePago, esComandante } = req.body;
+        const { nombre, apellido, telefono, sexo, departamento, edad, escuela, tipoSangre, nombrePadres, correo, tallaSueter, grupo, adultoResponsable, direccion, alergiasMedicamentos, foto, ministerio, asistenciaFamilia, miembrosFamilia, necesitaTransporte, metodoPago, montoPago, comprobantePago, esComandante, costoTotal, pagos } = req.body;
 
         // Subir foto y/o comprobante a Cloudinary si existe (base64)
         const fotoUrl = await uploadImage(foto, 'kids_profiles');
         const comprobanteUrl = await uploadImage(comprobantePago, 'comprobantes_pago');
 
+        const updateData: any = {
+            nombre, apellido, telefono, sexo, departamento, edad, escuela, tipoSangre,
+            nombrePadres, correo, tallaSueter, grupo, adultoResponsable, direccion,
+            alergiasMedicamentos, ministerio, asistenciaFamilia, miembrosFamilia,
+            necesitaTransporte, metodoPago, montoPago,
+            esComandante: esComandante !== undefined ? !!esComandante : undefined
+        };
+
+        if (fotoUrl) updateData.foto = fotoUrl;
+        if (comprobanteUrl) updateData.comprobantePago = comprobanteUrl;
+
+        if (costoTotal !== undefined) {
+            updateData.costoTotal = parseFloat(costoTotal) || 50;
+        }
+
+        if (pagos !== undefined && Array.isArray(pagos)) {
+            const processed = await processPagos(pagos, undefined, undefined, metodoPago, updateData.costoTotal);
+            updateData.pagos = processed.pagos;
+            updateData.montoPago = processed.totalPagado;
+            updateData.saldoPendiente = processed.saldoPendiente;
+        } else if (updateData.costoTotal !== undefined && montoPago !== undefined) {
+            updateData.saldoPendiente = Math.max(0, updateData.costoTotal - (parseFloat(montoPago) || 0));
+        }
+
         const persona = await PersonaDetallada.findByIdAndUpdate(
             id,
-            { nombre, apellido, telefono, sexo, departamento, edad, escuela, tipoSangre, nombrePadres, correo, tallaSueter, grupo, adultoResponsable, direccion, alergiasMedicamentos, foto: fotoUrl, ministerio, asistenciaFamilia, miembrosFamilia, necesitaTransporte, metodoPago, montoPago, comprobantePago: comprobanteUrl, esComandante: esComandante !== undefined ? !!esComandante : undefined },
+            updateData,
             { new: true }
         );
 
@@ -195,6 +272,41 @@ export const actualizarPersonaPublico = async (req: Request, res: Response) => {
         res.json(persona);
     } catch (error: any) {
         res.status(500).json({ message: 'Error al actualizar', error: error.message });
+    }
+};
+
+export const agregarAbonoPublico = async (req: Request, res: Response) => {
+    try {
+        const { id } = req.params;
+        const { monto, metodo, comprobante, nota } = req.body;
+        const persona = await PersonaDetallada.findById(id);
+        if (!persona) return res.status(404).json({ message: 'Registro no encontrado' });
+
+        const compUrl = await uploadImage(comprobante, 'comprobantes_pago');
+        const nuevoPago = {
+            monto: parseFloat(monto) || 0,
+            metodo: metodo || 'Yappy',
+            comprobante: compUrl || undefined,
+            fecha: new Date(),
+            nota: nota || ''
+        };
+
+        const listaPagos = persona.pagos || [];
+        listaPagos.push(nuevoPago as any);
+        persona.pagos = listaPagos;
+
+        const costo = persona.costoTotal || 50;
+        const totalPagado = listaPagos.reduce((acc: number, curr: any) => acc + (curr.monto || 0), 0);
+        persona.saldoPendiente = Math.max(0, costo - totalPagado);
+        persona.montoPago = totalPagado;
+        if (compUrl) {
+            persona.comprobantePago = compUrl;
+        }
+
+        await persona.save();
+        res.json({ message: 'Abono registrado exitosamente', persona });
+    } catch (error: any) {
+        res.status(500).json({ message: 'Error al agregar abono', error: error.message });
     }
 };
 
