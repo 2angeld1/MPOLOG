@@ -84,7 +84,7 @@ const processPagos = async (
 
     const costo = (costoTotalInput !== undefined && costoTotalInput !== null && !isNaN(Number(costoTotalInput)))
         ? Number(costoTotalInput)
-        : 50;
+        : 30;
 
     const totalPagado = pagosList.reduce((acc, curr) => acc + (curr.monto || 0), 0);
     const saldo = Math.max(0, costo - totalPagado);
@@ -162,7 +162,7 @@ export const crearPersonaPublico = async (req: Request, res: Response) => {
             adultoResponsable,
             direccion,
             alergiasMedicamentos,
-            departamento: departamento || 'Campamento',
+            departamento: departamento || 'Campamento 2026',
             foto: fotoUrl,
             ministerio,
             asistenciaFamilia,
@@ -250,7 +250,7 @@ export const actualizarPersonaPublico = async (req: Request, res: Response) => {
         if (comprobanteUrl) updateData.comprobantePago = comprobanteUrl;
 
         if (costoTotal !== undefined) {
-            updateData.costoTotal = parseFloat(costoTotal) || 50;
+            updateData.costoTotal = parseFloat(costoTotal) || 30;
         }
 
         if (pagos !== undefined && Array.isArray(pagos)) {
@@ -295,7 +295,7 @@ export const agregarAbonoPublico = async (req: Request, res: Response) => {
         listaPagos.push(nuevoPago as any);
         persona.pagos = listaPagos;
 
-        const costo = persona.costoTotal || 50;
+        const costo = persona.costoTotal || 30;
         const totalPagado = listaPagos.reduce((acc: number, curr: any) => acc + (curr.monto || 0), 0);
         persona.saldoPendiente = Math.max(0, costo - totalPagado);
         persona.montoPago = totalPagado;

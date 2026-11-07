@@ -1,8 +1,9 @@
+import { campamentoBannerBase64 } from './campamentoBannerBase64';
 export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string => {
     const normalizeText = (str: string = '') => 
         str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-    const COSTO_DEF = 50.00;
+    const COSTO_DEF = 30.00;
 
     let totalRecaudado = 0;
     let totalPorCobrar = 0;
@@ -96,7 +97,7 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Directorio - Campamento 2026</title>
+    <title>Directorio - Campamento Consagrado 2026</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -132,14 +133,45 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
             color: var(--text-main);
             min-height: 100vh;
             padding: 24px 16px 60px;
-            background-image: radial-gradient(#1e2230 1.2px, transparent 1.2px);
-            background-size: 26px 26px;
+            position: relative;
+            overflow-x: hidden;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-image: url('${campamentoBannerBase64}');
+            background-repeat: no-repeat;
+            background-position: center top;
+            background-size: cover;
+            filter: blur(35px) brightness(0.18);
+            transform: scale(1.1);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        body::after {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at 50% 20%, rgba(245, 158, 11, 0.05) 0%, rgba(11, 12, 16, 0.85) 80%);
+            pointer-events: none;
+            z-index: 0;
         }
 
         .container {
             width: 100%;
             max-width: 1320px;
             margin: 0 auto;
+            position: relative;
+            z-index: 1;
         }
 
         .header-card {
@@ -164,15 +196,23 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
         }
 
         .header-icon {
-            width: 56px;
-            height: 56px;
+            width: 58px;
+            height: 58px;
             border-radius: 14px;
             background: rgba(245, 158, 11, 0.12);
-            border: 1px solid rgba(245, 158, 11, 0.3);
+            border: 1.5px solid rgba(245, 158, 11, 0.4);
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 28px;
+            overflow: hidden;
+            box-shadow: 0 0 15px rgba(245, 158, 11, 0.2);
+            flex-shrink: 0;
+        }
+
+        .header-icon img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
         }
 
         h1 {
@@ -617,10 +657,12 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
         <!-- Header -->
         <div class="header-card">
             <div class="header-left">
-                <div class="header-icon">🏕️</div>
+                <div class="header-icon">
+                    <img src="${campamentoBannerBase64}" alt="Consagrado">
+                </div>
                 <div>
-                    <h1>Directorio Campamento 2026</h1>
-                    <div class="subtitle">Control de inscripciones, comprobantes de pago y estado de cuenta</div>
+                    <h1>Directorio Campamento Consagrado 2026</h1>
+                    <div class="subtitle">"La Santidad es mi Marca" • Control de inscripciones, comprobantes de pago y estado de cuenta</div>
                 </div>
             </div>
 
@@ -944,7 +986,7 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
             const pagos = person.pagos || [];
             if (pagos.length === 0 && person.comprobantePago) {
                 pagos.push({
-                    monto: person.montoPago || 50,
+                    monto: person.montoPago || 30,
                     metodo: person.metodoPago || 'Yappy',
                     comprobante: person.comprobantePago,
                     fecha: person.createdAt,
@@ -997,7 +1039,7 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
             document.getElementById('editEdad').value = currentRecord.edad || '';
             document.getElementById('editTelefono').value = currentRecord.telefono || '';
             document.getElementById('editAcudiente').value = currentRecord.adultoResponsable || currentRecord.nombrePadres || '';
-            document.getElementById('editCostoTotal').value = (currentRecord.costoTotal !== undefined) ? currentRecord.costoTotal : 50;
+            document.getElementById('editCostoTotal').value = (currentRecord.costoTotal !== undefined) ? currentRecord.costoTotal : 30;
             document.getElementById('editModal').style.display = 'flex';
         }
 
@@ -1015,7 +1057,8 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
                 edad: parseInt(document.getElementById('editEdad').value) || undefined,
                 telefono: document.getElementById('editTelefono').value.trim(),
                 adultoResponsable: document.getElementById('editAcudiente').value.trim() || undefined,
-                costoTotal: parseFloat(document.getElementById('editCostoTotal').value) || 50
+                costoTotal: parseFloat(document.getElementById('editCostoTotal').value) || 30,
+                departamento: currentRecord.departamento || 'Campamento 2026'
             };
 
             try {
@@ -1058,7 +1101,7 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
             }
 
             const exportData = personasList.map((p, idx) => {
-                const costo = (p.costoTotal !== undefined && p.costoTotal !== null) ? Number(p.costoTotal) : 50;
+                const costo = (p.costoTotal !== undefined && p.costoTotal !== null) ? Number(p.costoTotal) : 30;
                 let pagado = 0;
                 const pagos = p.pagos || [];
                 if (pagos.length > 0) {
@@ -1089,8 +1132,8 @@ export const getCampamentoTableHtml = (personas: any[], baseUrl: string): string
 
             const worksheet = XLSX.utils.json_to_sheet(exportData);
             const workbook = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(workbook, worksheet, 'Campamento 2026');
-            XLSX.writeFile(workbook, 'Directorio_Campamento_2026.xlsx');
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'Campamento Consagrado 2026');
+            XLSX.writeFile(workbook, 'Directorio_Campamento_Consagrado_2026.xlsx');
         }
     </script>
 </body>

@@ -1,10 +1,12 @@
+import { campamentoBannerBase64 } from './campamentoBannerBase64';
+
 export const getCampamentoFormHtml = (): string => {
     return `<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Inscripción - Campamento 2026</title>
+    <title>Inscripción - Campamento 2026: Consagrado</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -43,10 +45,40 @@ export const getCampamentoFormHtml = (): string => {
             display: flex;
             flex-direction: column;
             align-items: center;
-            padding: 24px 14px 50px;
-            background-image: radial-gradient(#1e2230 1.2px, transparent 1.2px);
-            background-size: 26px 26px;
+            padding: 20px 14px 50px;
             position: relative;
+            overflow-x: hidden;
+        }
+
+        /* Ambient blurred background image */
+        body::before {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-image: url('${campamentoBannerBase64}');
+            background-repeat: no-repeat;
+            background-position: center top;
+            background-size: cover;
+            filter: blur(28px) brightness(0.22);
+            transform: scale(1.12);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* Subtle dark vignette overlay */
+        body::after {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: radial-gradient(circle at 50% 20%, rgba(245, 158, 11, 0.08) 0%, rgba(11, 12, 16, 0.78) 85%);
+            pointer-events: none;
+            z-index: 0;
         }
 
         .container {
@@ -54,6 +86,35 @@ export const getCampamentoFormHtml = (): string => {
             max-width: 620px;
             z-index: 1;
             position: relative;
+        }
+
+        /* Portada / Cover Banner */
+        .banner-card {
+            background: #000000;
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            overflow: hidden;
+            margin-bottom: 16px;
+            box-shadow: 0 12px 35px rgba(0, 0, 0, 0.7);
+            text-align: center;
+        }
+
+        .banner-img-wrap {
+            width: 100%;
+            background: #000000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+        }
+
+        .banner-img {
+            max-width: 100%;
+            max-height: 380px;
+            width: 100%;
+            height: auto;
+            object-fit: cover;
+            display: block;
         }
 
         .camp-badge-wrap {
@@ -68,7 +129,7 @@ export const getCampamentoFormHtml = (): string => {
             font-size: 13px;
             font-weight: 700;
             letter-spacing: 0.8px;
-            margin-bottom: 14px;
+            margin-bottom: 12px;
             text-transform: uppercase;
         }
 
@@ -79,6 +140,7 @@ export const getCampamentoFormHtml = (): string => {
             padding: 26px 24px;
             margin-bottom: 18px;
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(10px);
         }
 
         .card-header {
@@ -101,29 +163,28 @@ export const getCampamentoFormHtml = (): string => {
         }
 
         h1 {
-            font-size: 32px;
+            font-size: 30px;
             font-weight: 900;
             color: #ffffff;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
             letter-spacing: -0.5px;
             line-height: 1.2;
             text-transform: uppercase;
         }
 
         h1 span {
-            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #d97706 100%);
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #ea580c 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
         }
 
         p.intro-text {
             font-size: 15px;
-            color: var(--text-muted);
-            line-height: 1.6;
-            margin-bottom: 22px;
-            max-width: 500px;
-            margin-left: auto;
-            margin-right: auto;
+            color: #fbbf24;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            text-transform: uppercase;
+            margin-bottom: 20px;
         }
 
         .info-grid {
@@ -163,8 +224,8 @@ export const getCampamentoFormHtml = (): string => {
         }
 
         .info-box-val {
-            font-size: 14.5px;
-            font-weight: 700;
+            font-size: 15px;
+            font-weight: 800;
             color: var(--text-main);
             line-height: 1.3;
         }
@@ -199,9 +260,9 @@ export const getCampamentoFormHtml = (): string => {
             margin-top: 8px;
             background: rgba(245, 158, 11, 0.15);
             color: #fde68a;
-            padding: 4px 10px;
+            padding: 5px 12px;
             border-radius: 8px;
-            font-weight: 700;
+            font-weight: 800;
             font-size: 13px;
         }
 
@@ -375,7 +436,7 @@ export const getCampamentoFormHtml = (): string => {
 
         .btn-submit {
             width: 100%;
-            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #d97706 100%);
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #ea580c 100%);
             color: #0b0c10;
             border: none;
             border-radius: 12px;
@@ -486,15 +547,22 @@ export const getCampamentoFormHtml = (): string => {
 </head>
 <body>
     <div class="container">
+        <!-- Portada Oficial -->
+        <div class="banner-card">
+            <div class="banner-img-wrap">
+                <img src="${campamentoBannerBase64}" alt="Consagrado - La Santidad es mi Marca" class="banner-img">
+            </div>
+        </div>
+
         <div id="form-state">
             <div class="card card-header">
                 <div class="camp-badge-wrap">
-                    <span>🏕️</span>
+                    <span>🔥</span>
                     <span>Campamento 2026 • Inscripciones</span>
                 </div>
-                <h1>CAMPAMENTO <span>2026</span></h1>
+                <h1>CAMPAMENTO <span>CONSAGRADO</span></h1>
                 <p class="intro-text">
-                    "Una experiencia inolvidable para conectar con Dios, la naturaleza y nuevos amigos."
+                    "La Santidad es mi Marca"
                 </p>
 
                 <div class="info-grid">
@@ -502,7 +570,7 @@ export const getCampamentoFormHtml = (): string => {
                         <div class="info-box-icon">💵</div>
                         <div class="info-box-content">
                             <div class="info-box-title">Costo de Inscripción</div>
-                            <div class="info-box-val">$50.00 por participante</div>
+                            <div class="info-box-val">$30.00 por participante</div>
                         </div>
                     </div>
 
@@ -522,7 +590,7 @@ export const getCampamentoFormHtml = (): string => {
                     <div class="payment-banner-body">
                         Realiza tu abono o pago completo a través de <strong>Yappy</strong> o transferencia bancaria y adjunta el comprobante (o comprobantes) en el formulario para apartar tu cupo.
                         <br>
-                        <span class="payment-banner-cost">💰 Saldo inicial: $50.00 • Por cada pago se descontará de tu cuenta hasta quedar CANCELADO.</span>
+                        <span class="payment-banner-cost">💰 Saldo inicial: $30.00 • Por cada pago se descontará de tu cuenta hasta quedar CANCELADO.</span>
                     </div>
                 </div>
             </div>
@@ -584,8 +652,8 @@ export const getCampamentoFormHtml = (): string => {
                             <label class="field-label" for="montoAbono">
                                 Monto a Pagar / Abonar ($) <span class="required-star">*</span>
                             </label>
-                            <input type="number" id="montoAbono" name="montoAbono" step="0.01" min="1" max="50" value="50.00" placeholder="Ej: 20.00 o 50.00" required>
-                            <div class="field-hint">Puedes pagar los $50.00 completos o un abono inicial. Tu saldo restante se actualizará en la lista.</div>
+                            <input type="number" id="montoAbono" name="montoAbono" step="0.01" min="1" max="30" value="30.00" placeholder="Ej: 15.00 o 30.00" required>
+                            <div class="field-hint">Puedes pagar los $30.00 completos o un abono inicial. Tu saldo restante se actualizará en la lista.</div>
                         </div>
 
                         <div class="input-group">
@@ -615,7 +683,7 @@ export const getCampamentoFormHtml = (): string => {
                     </div>
 
                     <button type="submit" class="btn-submit" id="btnSubmit">
-                        <span id="btnText">Enviar Inscripción 🏕️</span>
+                        <span id="btnText">Enviar Inscripción 🔥</span>
                         <span class="spinner" id="btnSpinner"></span>
                     </button>
                 </div>
@@ -629,7 +697,7 @@ export const getCampamentoFormHtml = (): string => {
             </div>
             <h2 class="feedback-title">¡Inscripción Exitosa!</h2>
             <p class="feedback-desc" id="successDesc">
-                Tus datos y comprobante han sido registrados para el <strong>Campamento 2026</strong>.
+                Tus datos y comprobante han sido registrados para el <strong>Campamento Consagrado 2026</strong>.
             </p>
             <div id="successSummary" style="background: #111218; border: 1px solid var(--border-color); border-radius: 14px; padding: 18px; text-align: left; max-width: 440px; margin: 0 auto 24px;"></div>
             <button class="btn-secondary" onclick="resetForm()">Registrar a otra persona</button>
@@ -637,7 +705,7 @@ export const getCampamentoFormHtml = (): string => {
     </div>
 
     <script>
-        const COSTO_TOTAL = 50.00;
+        const COSTO_TOTAL = 30.00;
         let selectedFiles = [];
 
         function handleAgeCheck(val) {
@@ -766,7 +834,7 @@ export const getCampamentoFormHtml = (): string => {
                     adultoResponsable: (edad < 19) ? acudiente : undefined,
                     telefono: document.getElementById('telefono').value.trim(),
                     ministerio: (edad < 19 && telAcudiente) ? ('Tel. Acudiente: ' + telAcudiente) : undefined,
-                    departamento: 'Campamento',
+                    departamento: 'Campamento 2026',
                     costoTotal: COSTO_TOTAL,
                     montoPago: montoAbono,
                     metodoPago: metodoPago,

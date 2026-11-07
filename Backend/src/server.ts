@@ -75,8 +75,8 @@ app.use('/api/notificaciones', notificationRoutes);
 app.use('/api/registro-detallado', registroDetalladoRoutes);
 
 
-// Ruta de registro público Picnic / Campamento (y alias para compatibilidad)
-app.get(['/registro-picnic', '/registro-picnic-con-proposito', '/registro-teen', '/registro-imagen', '/registro-campamento-2026', '/registro-campamento-jovenes'], (req, res) => {
+// Ruta de registro público Campamento 2026 Consagrado (y alias para compatibilidad)
+app.get(['/registro-picnic', '/registro-picnic-con-proposito', '/registro-teen', '/registro-imagen', '/registro-campamento-2026', '/registro-campamento-jovenes', '/registro-consagrado'], (req, res) => {
     res.send(getPicnicFormHtml());
 });
 
@@ -108,11 +108,11 @@ app.get('/registro-juegos', (req, res) => {
     res.send(getConvencionFormHtml());
 });
 
-// Directorio HTML de Campamento / Picnic (y alias)
-app.get(['/directorio-picnic', '/directorio-picnic-con-proposito', '/directorio-teen', '/directorio-imagen', '/directorio-campamento-2026', '/directorio-campamento-jovenes'], async (req, res) => {
+// Directorio HTML de Campamento 2026 Consagrado (Exclusivo)
+app.get(['/directorio-picnic', '/directorio-picnic-con-proposito', '/directorio-teen', '/directorio-imagen', '/directorio-campamento-2026', '/directorio-campamento-jovenes', '/directorio-consagrado'], async (req, res) => {
     try {
         const personas = await PersonaDetallada.find({ 
-            departamento: { $in: ['Campamento', 'Campamento 2026', 'Picnic con Propósito', 'Picnic', 'picnic'] } 
+            departamento: 'Campamento 2026' 
         }).sort({ createdAt: -1, nombre: 1 });
         const host = req.get('host') || 'localhost:5000';
         const protocol = req.protocol;

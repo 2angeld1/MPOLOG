@@ -163,11 +163,11 @@ const PersonaDetalladaSchema: Schema = new Schema({
     },
     costoTotal: {
         type: Number,
-        default: 50
+        default: 30
     },
     saldoPendiente: {
         type: Number,
-        default: 50
+        default: 30
     },
     pagos: [{
         monto: { type: Number, required: true },
