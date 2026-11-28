@@ -33,6 +33,11 @@ export const authService = {
   async login(email: string, password: string) {
     const { data } = await api.post('/auth/login', { email, password });
     return data;
+  },
+
+  async register(payload: { nombre: string; email: string; password: string; roles?: string[] }) {
+    const { data } = await api.post('/auth/register', payload);
+    return data;
   }
 };
 

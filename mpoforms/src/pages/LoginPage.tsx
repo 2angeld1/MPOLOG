@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Lock, Mail, LogIn } from 'lucide-react';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
+import { Lock, Mail, LogIn, Info } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 
@@ -31,13 +31,20 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-8 shadow-2xl">
-        <div className="flex flex-col items-center text-center mb-8">
+        <div className="flex flex-col items-center text-center mb-6">
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-slate-950 font-black text-2xl shadow-lg shadow-amber-500/20 mb-4">
             MF
           </div>
           <h1 className="text-2xl font-bold text-white">MPO Forms</h1>
           <p className="text-sm text-slate-400 mt-1">
             Inicia sesión con tu cuenta de MPOLOG para administrar formularios y validar QRs.
+          </p>
+        </div>
+
+        <div className="mb-6 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200/90 flex items-start gap-2.5">
+          <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <p className="leading-relaxed">
+            <span className="font-semibold text-amber-300">¿Ya tienes cuenta en la app (Numera / MPOLOG)?</span> No necesitas crear una nueva cuenta; puedes iniciar sesión directamente con esas mismas credenciales.
           </p>
         </div>
 
@@ -85,6 +92,18 @@ export function LoginPage() {
             {loading ? 'Ingresando...' : 'Iniciar sesión'}
           </button>
         </form>
+
+        <div className="mt-6 pt-6 border-t border-slate-800/80 text-center">
+          <p className="text-xs text-slate-400">
+            ¿No tienes una cuenta aún?{' '}
+            <Link
+              to="/register"
+              className="font-semibold text-amber-400 hover:text-amber-300 transition-colors"
+            >
+              Regístrate aquí
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

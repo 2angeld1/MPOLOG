@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
 import { AdminFormsPage } from './pages/AdminFormsPage';
 import { FormBuilderPage } from './pages/FormBuilderPage';
 import { FormSubmissionsPage } from './pages/FormSubmissionsPage';
@@ -37,6 +38,7 @@ export function App() {
           {/* Rutas públicas */}
           <Route path="/f/:slug" element={<PublicFormPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
 
           {/* Rutas administrativas */}
           <Route
