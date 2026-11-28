@@ -1,0 +1,608 @@
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useParams } from 'react-router-dom';
+import {
+  Calendar,
+  MapPin,
+  Clock,
+  Minus,
+  Plus,
+  Lock,
+  Upload,
+  CheckCircle2,
+  Printer,
+  AlertCircle,
+  Send,
+  FileCheck2
+} from 'lucide-react';
+import toast from 'react-hot-toast';
+import { QrCodeBox } from '../components/QrCodeBox';
+import { fileToBase64, formsService } from '../services/api';
+import type { DynamicForm, TicketQr } from '../types/forms';
+
+interface SubmitSuccessState {
+  codigoCompra: string;
+  montoTotal: number;
+  entradas: { categoriaId: string; nombre: string; cantidad: number; subtotal: number }[];
+  pago: { metodo?: string; comprobanteUrl?: string };
+  tickets: TicketQr[];
+  datosResumen: { campoId: string; label: string; valor: any }[];
+  formulario: {
+    titulo: string;
+    organizador?: string;
+    fechaEvento?: string;
+    lugarEvento?: string;
+    horarioEvento?: string;
+    qrHabilitado: boolean;
+  };
+}
+
+export function PublicFormPage() {
+  const { slug } = useParams<{ slug: string }>();
+
+  const [form, setForm] = useState<DynamicForm | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const [datos, setDatos] = useState<Record<string, any>>({});
+  const [cantidades, setCantidades] = useState<Record<string, number>>({});
+  const [metodoPago, setMetodoPago] = useState<string>('');
+  const [comprobanteBase64, setComprobanteBase64] = useState<string>('');
+  const [comprobanteNombre, setComprobanteNombre] = useState<string>('');
+  const [result, setResult] = useState<SubmitSuccessState | null>(null);
+
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    formsService
+      .getPublicForm(slug)
+      .then((data) => {
+        setForm(data);
+        document.title = `${data.titulo} | MPO Forms`;
+        if (data.pagoConfig?.habilitado && data.pagoConfig.metodos.length > 0) {
+          setMetodoPago(data.pagoConfig.metodos[0].nombre);
+        }
+      })
+      .catch((err) => {
+        setErrorMsg(err?.response?.data?.message || 'Formulario no encontrado o inactivo');
+      })
+      .finally(() => setLoading(false));
+  }, [slug]);
+
+  const montoTotal = useMemo(() => {
+    if (!form?.entradasConfig?.habilitado) return 0;
+    return form.entradasConfig.categorias.reduce((sum, cat) => {
+      if (cat.bloqueado || cat.precio === null || cat.precio === undefined) return sum;
+      const qty = cantidades[cat.id] || 0;
+      return sum + qty * cat.precio;
+    }, 0);
+  }, [form, cantidades]);
+
+  const totalEntradas = useMemo(() => {
+    if (!form?.entradasConfig?.habilitado) return 0;
+    return form.entradasConfig.categorias.reduce((sum, cat) => {
+      if (cat.bloqueado || cat.precio === null) return sum;
+      return sum + (cantidades[cat.id] || 0);
+    }, 0);
+  }, [form, cantidades]);
+
+  const selectedMetodoConfig = useMemo(() => {
+    return form?.pagoConfig?.metodos.find((m) => m.nombre === metodoPago);
+  }, [form, metodoPago]);
+
+  const handleFieldFile = async (campoId: string, e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const b64 = await fileToBase64(file);
+      setDatos((prev) => ({ ...prev, [campoId]: b64 }));
+      toast.success(`Archivo "${file.name}" adjuntado`);
+    } catch {
+      toast.error('No se pudo leer el archivo');
+    }
+  };
+
+  const handleComprobanteFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const b64 = await fileToBase64(file);
+      setComprobanteBase64(b64);
+      setComprobanteNombre(file.name);
+      toast.success('Comprobante cargado');
+    } catch {
+      toast.error('Error al cargar el comprobante');
+    }
+  };
+
+  const updateCantidad = (catId: string, delta: number, max = 50) => {
+    setCantidades((prev) => {
+      const current = prev[catId] || 0;
+      const next = Math.max(0, Math.min(max, current + delta));
+      return { ...prev, [catId]: next };
+    });
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form || !slug) return;
+
+    if (form.entradasConfig?.habilitado) {
+      const hasUnlocked = form.entradasConfig.categorias.some(
+        (c) => !c.bloqueado && c.precio !== null
+      );
+      if (hasUnlocked && totalEntradas === 0) {
+        toast.error('Selecciona al menos una entrada');
+        return;
+      }
+    }
+
+    if (form.pagoConfig?.habilitado) {
+      if (!metodoPago) {
+        toast.error('Selecciona un método de pago');
+        return;
+      }
+      if (selectedMetodoConfig?.requiereComprobante && !comprobanteBase64) {
+        toast.error(`Adjunta el comprobante de pago para ${selectedMetodoConfig.nombre}`);
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await formsService.submitPublicForm(slug, {
+        datos,
+        entradas: cantidades,
+        pago: form.pagoConfig?.habilitado
+          ? { metodo: metodoPago, comprobante: comprobanteBase64 || undefined }
+          : {}
+      });
+      setResult(res);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      toast.success('¡Registro completado!');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Error al enviar el formulario');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const resetForAnother = () => {
+    setDatos({});
+    setCantidades({});
+    setComprobanteBase64('');
+    setComprobanteNombre('');
+    setResult(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="text-center space-y-3">
+          <div className="w-10 h-10 border-4 border-slate-800 border-t-amber-500 rounded-full animate-spin mx-auto" />
+          <p className="text-sm text-slate-400">Cargando formulario...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (errorMsg || !form) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center">
+          <AlertCircle className="w-12 h-12 text-red-400 mx-auto mb-3" />
+          <h1 className="text-xl font-bold text-white mb-2">Formulario no disponible</h1>
+          <p className="text-sm text-slate-400">{errorMsg}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const accent = form.colorAcento || '#f59e0b';
+  const bgStyle = form.imagenFondo
+    ? {
+        backgroundImage: `linear-gradient(to bottom, rgba(2, 6, 23, 0.72), rgba(2, 6, 23, 0.94)), url(${form.imagenFondo})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundAttachment: 'fixed'
+      }
+    : undefined;
+
+  return (
+    <div
+      className="min-h-screen bg-slate-950 py-6 sm:py-10 px-4 flex justify-center items-start"
+      style={bgStyle}
+    >
+      <div className="w-full max-w-2xl bg-slate-900/90 backdrop-blur-xl border border-white/10 rounded-3xl shadow-2xl overflow-hidden">
+        {form.imagenPortada ? (
+          <div className="w-full max-h-64 overflow-hidden bg-slate-950">
+            <img
+              src={form.imagenPortada}
+              alt={form.titulo}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        ) : (
+          <div className="h-2.5 w-full" style={{ backgroundColor: accent }} />
+        )}
+
+        <div className="p-6 sm:p-8">
+          {result ? (
+            <div className="space-y-6">
+              <div className="text-center space-y-2">
+                <div className="w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-9 h-9" />
+                </div>
+                <h2 className="text-2xl font-extrabold text-white">¡Registro Confirmado!</h2>
+                <p className="text-sm text-slate-300">
+                  Código de compra:{' '}
+                  <span className="font-mono font-bold text-amber-400">{result.codigoCompra}</span>
+                </p>
+                {result.montoTotal > 0 && (
+                  <p className="text-sm font-semibold text-emerald-400">
+                    Total pagado: ${result.montoTotal.toFixed(2)} ({result.pago?.metodo})
+                  </p>
+                )}
+              </div>
+
+              {result.tickets.length > 0 && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-amber-400">
+                      Tus Entradas Digitales ({result.tickets.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="no-print inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Imprimir
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    Cada código QR es individual y de un solo uso para validar el ingreso el día del evento.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {result.tickets.map((t) => {
+                      const qrUrl = `${window.location.origin}/validar/${t.codigo}`;
+                      return (
+                        <div
+                          key={t.codigo}
+                          className="bg-slate-950/90 border border-slate-800 rounded-2xl p-5 flex flex-col items-center text-center"
+                        >
+                          <div className="text-[11px] uppercase tracking-wider font-bold text-amber-400 mb-1">
+                            Entrada {t.numero} de {t.totalEnCompra}
+                          </div>
+                          <div className="text-sm font-bold text-white mb-4">
+                            {t.categoriaNombre}
+                          </div>
+                          <QrCodeBox
+                            value={qrUrl}
+                            size={170}
+                            fileName={`entrada-${t.codigo}`}
+                            label={t.codigo}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="no-print pt-4 border-t border-slate-800 flex justify-center">
+                <button
+                  type="button"
+                  onClick={resetForAnother}
+                  className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-semibold text-white cursor-pointer"
+                >
+                  Realizar otro registro
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-7">
+              {/* Header */}
+              <div className="space-y-3">
+                {form.organizador && (
+                  <div className="inline-block text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full bg-white/10 text-amber-300">
+                    Organiza: {form.organizador}
+                  </div>
+                )}
+                <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
+                  {form.titulo}
+                </h1>
+                {form.slogan && (
+                  <p className="text-sm italic text-amber-300/90 font-medium">{form.slogan}</p>
+                )}
+                {form.descripcion && (
+                  <p className="text-sm text-slate-300 whitespace-pre-line leading-relaxed">
+                    {form.descripcion}
+                  </p>
+                )}
+
+                {(form.fechaEvento || form.lugarEvento || form.horarioEvento) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
+                    {form.fechaEvento && (
+                      <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center gap-2.5">
+                        <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+                        <div className="text-xs">
+                          <div className="text-slate-400 uppercase text-[10px] font-bold">Fecha</div>
+                          <div className="text-slate-100 font-semibold">{form.fechaEvento}</div>
+                        </div>
+                      </div>
+                    )}
+                    {form.lugarEvento && (
+                      <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center gap-2.5">
+                        <MapPin className="w-4 h-4 text-amber-400 shrink-0" />
+                        <div className="text-xs">
+                          <div className="text-slate-400 uppercase text-[10px] font-bold">Lugar</div>
+                          <div className="text-slate-100 font-semibold">{form.lugarEvento}</div>
+                        </div>
+                      </div>
+                    )}
+                    {form.horarioEvento && (
+                      <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center gap-2.5">
+                        <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                        <div className="text-xs">
+                          <div className="text-slate-400 uppercase text-[10px] font-bold">Horario</div>
+                          <div className="text-slate-100 font-semibold">{form.horarioEvento}</div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Campos dinámicos */}
+              {form.campos.length > 0 && (
+                <div className="space-y-4 pt-5 border-t border-white/10">
+                  {form.campos.map((campo) => {
+                    const inputId = `field-${campo.id}`;
+                    return (
+                      <div key={campo.id} className="space-y-1.5">
+                        {campo.tipo !== 'checkbox' && (
+                          <label
+                            htmlFor={inputId}
+                            className="block text-xs font-bold uppercase tracking-wider text-slate-300"
+                          >
+                            {campo.label}{' '}
+                            {campo.requerido ? (
+                              <span className="text-red-400">*</span>
+                            ) : (
+                              <span className="text-slate-500 font-normal lowercase">(opcional)</span>
+                            )}
+                          </label>
+                        )}
+
+                        {campo.tipo === 'textarea' ? (
+                          <textarea
+                            id={inputId}
+                            required={campo.requerido}
+                            placeholder={campo.placeholder}
+                            value={datos[campo.id] || ''}
+                            onChange={(e) => setDatos((p) => ({ ...p, [campo.id]: e.target.value }))}
+                            rows={3}
+                            className="w-full bg-slate-950/85 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                          />
+                        ) : campo.tipo === 'select' ? (
+                          <select
+                            id={inputId}
+                            required={campo.requerido}
+                            value={datos[campo.id] || ''}
+                            onChange={(e) => setDatos((p) => ({ ...p, [campo.id]: e.target.value }))}
+                            className="w-full bg-slate-950/85 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                          >
+                            <option value="">Selecciona una opción...</option>
+                            {(campo.opciones || []).map((op) => (
+                              <option key={op} value={op}>
+                                {op}
+                              </option>
+                            ))}
+                          </select>
+                        ) : campo.tipo === 'checkbox' ? (
+                          <label className="inline-flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              required={campo.requerido}
+                              checked={Boolean(datos[campo.id])}
+                              onChange={(e) =>
+                                setDatos((p) => ({ ...p, [campo.id]: e.target.checked }))
+                              }
+                              className="w-4 h-4 accent-amber-500"
+                            />
+                            {campo.label}
+                            {campo.requerido && <span className="text-red-400">*</span>}
+                          </label>
+                        ) : campo.tipo === 'file' ? (
+                          <label className="flex items-center justify-between bg-slate-950/85 border border-dashed border-slate-700 hover:border-amber-500 rounded-xl px-4 py-3 text-sm text-slate-300 cursor-pointer">
+                            <span className="inline-flex items-center gap-2">
+                              <Upload className="w-4 h-4 text-amber-400" />
+                              {datos[campo.id] ? 'Archivo listo ✓' : 'Seleccionar archivo o imagen'}
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/*,application/pdf"
+                              required={campo.requerido && !datos[campo.id]}
+                              className="hidden"
+                              onChange={(e) => handleFieldFile(campo.id, e)}
+                            />
+                          </label>
+                        ) : (
+                          <input
+                            id={inputId}
+                            type={campo.tipo}
+                            required={campo.requerido}
+                            placeholder={campo.placeholder}
+                            value={datos[campo.id] || ''}
+                            onChange={(e) => setDatos((p) => ({ ...p, [campo.id]: e.target.value }))}
+                            className="w-full bg-slate-950/85 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Selección de Entradas */}
+              {form.entradasConfig?.habilitado && (
+                <div className="space-y-4 pt-5 border-t border-white/10">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400">
+                    {form.entradasConfig.tituloSeccion || 'Selección de entradas'}
+                  </h2>
+
+                  <div className="space-y-3">
+                    {form.entradasConfig.categorias.map((cat) => {
+                      const isLocked = cat.bloqueado || cat.precio === null || cat.precio === undefined;
+                      const qty = isLocked ? 0 : cantidades[cat.id] || 0;
+
+                      return (
+                        <div
+                          key={cat.id}
+                          className={`rounded-2xl border p-4 flex items-center justify-between gap-4 ${
+                            isLocked
+                              ? 'bg-slate-950/40 border-slate-800/70 opacity-75'
+                              : 'bg-slate-950/85 border-slate-800'
+                          }`}
+                        >
+                          <div>
+                            <div className="font-bold text-sm text-white flex items-center gap-2">
+                              {cat.nombre}
+                              {isLocked && <Lock className="w-3.5 h-3.5 text-slate-400" />}
+                            </div>
+                            <div className="text-xs mt-0.5">
+                              {isLocked ? (
+                                <span className="text-amber-400/90 font-medium">
+                                  Precio por confirmar (no disponible aún)
+                                </span>
+                              ) : (
+                                <span className="text-emerald-400 font-bold">
+                                  ${Number(cat.precio).toFixed(2)} c/u
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isLocked || qty <= 0}
+                              onClick={() => updateCantidad(cat.id, -1, cat.maxPorCompra)}
+                              className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-30 flex items-center justify-center text-white cursor-pointer"
+                            >
+                              <Minus className="w-4 h-4" />
+                            </button>
+                            <input
+                              type="number"
+                              readOnly
+                              value={qty}
+                              aria-label={cat.nombre}
+                              className="w-12 text-center bg-slate-900 border border-slate-800 rounded-xl py-1.5 text-sm font-bold text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => updateCantidad(cat.id, 1, cat.maxPorCompra)}
+                              className="w-9 h-9 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-30 disabled:bg-slate-800 flex items-center justify-center text-slate-950 disabled:text-slate-500 cursor-pointer"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-4 flex items-center justify-between">
+                    <span className="text-sm font-bold text-emerald-200">Monto total a pagar:</span>
+                    <span className="text-2xl font-black text-emerald-400">
+                      ${montoTotal.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Información de Pago */}
+              {form.pagoConfig?.habilitado && (
+                <div className="space-y-4 pt-5 border-t border-white/10">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-amber-400">
+                    {form.pagoConfig.tituloSeccion || 'Información de pago'}
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {form.pagoConfig.metodos.map((m) => {
+                      const active = metodoPago === m.nombre;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setMetodoPago(m.nombre)}
+                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                            active
+                              ? 'bg-amber-500/15 border-amber-500 text-white'
+                              : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="text-sm font-bold">{m.nombre}</div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {m.requiereComprobante ? 'Requiere comprobante' : 'Comprobante opcional'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedMetodoConfig?.instrucciones && (
+                    <div className="text-xs bg-slate-950/80 border border-slate-800 rounded-xl p-3 text-slate-300">
+                      {selectedMetodoConfig.instrucciones}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Comprobante de pago{' '}
+                      {selectedMetodoConfig?.requiereComprobante ? (
+                        <span className="text-red-400">*</span>
+                      ) : (
+                        <span className="text-slate-400 font-normal lowercase">(opcional)</span>
+                      )}
+                    </label>
+                    <label className="flex items-center justify-between bg-slate-950/85 border border-dashed border-slate-700 hover:border-amber-500 rounded-xl px-4 py-3 text-sm text-slate-300 cursor-pointer">
+                      <span className="inline-flex items-center gap-2">
+                        {comprobanteBase64 ? (
+                          <FileCheck2 className="w-4 h-4 text-emerald-400" />
+                        ) : (
+                          <Upload className="w-4 h-4 text-amber-400" />
+                        )}
+                        {comprobanteNombre || 'Adjuntar imagen o PDF del comprobante'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf"
+                        className="hidden"
+                        onChange={handleComprobanteFile}
+                      />
+                    </label>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                style={{ backgroundColor: accent }}
+                className="w-full py-3.5 rounded-2xl text-slate-950 font-black text-base shadow-xl inline-flex items-center justify-center gap-2 hover:brightness-110 disabled:opacity-60 transition-all cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                {submitting ? 'Enviando registro...' : 'Completar Registro'}
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
