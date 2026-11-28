@@ -41,6 +41,7 @@ app.use(cors({
             'https://mpolog.vercel.app',
             'https://maranatha.up.railway.app',
             'https://mpolog.up.railway.app',
+            'https://mpoforms.vercel.app',
             ...(process.env.CORS_ORIGINS ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean) : [])
         ];
 
