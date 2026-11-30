@@ -243,6 +243,9 @@ export const getPublicFormBySlug = async (req: Request, res: Response) => {
     }
 };
 
+const isAgeFieldLabel = (label: string = ''): boolean => /\bedad\b/i.test(label);
+const isGuardianFieldLabel = (label: string = ''): boolean => /acudiente|responsable|tutor/i.test(label);
+
 const processDynamicFields = async (
     form: IDynamicForm,
     rawDatos: Record<string, any>
@@ -250,11 +253,31 @@ const processDynamicFields = async (
     const datosProcesados: Record<string, any> = {};
     const datosResumen: IDatoRespuesta[] = [];
 
+    const ageField = form.campos.find((c) => isAgeFieldLabel(c.label));
+    const rawAgeValue = ageField ? (rawDatos[ageField.id] ?? rawDatos[ageField.label]) : undefined;
+    const parsedAge =
+        rawAgeValue !== undefined && rawAgeValue !== null && String(rawAgeValue).trim() !== ''
+            ? Number(rawAgeValue)
+            : NaN;
+    const isMinorOrEqual19 = Boolean(ageField && !Number.isNaN(parsedAge) && parsedAge <= 19);
+    const hasGuardianField = form.campos.some((c) => isGuardianFieldLabel(c.label));
+
     for (const campo of form.campos) {
         let valor = rawDatos[campo.id] ?? rawDatos[campo.label];
+        const isGuardianField = isGuardianFieldLabel(campo.label);
 
-        if (campo.requerido && isMissingRequiredValue(campo.tipo, valor)) {
+        const isFieldRequired =
+            ageField && isGuardianField ? isMinorOrEqual19 : campo.requerido;
+
+        if (isFieldRequired && isMissingRequiredValue(campo.tipo, valor)) {
+            if (isGuardianField && isMinorOrEqual19) {
+                throw new Error('Al tener 19 años o menos, el número del acudiente es obligatorio.');
+            }
             throw new Error(`El campo "${campo.label}" es obligatorio.`);
+        }
+
+        if (ageField && isGuardianField && !isMinorOrEqual19) {
+            valor = '';
         }
 
         if (campo.tipo === 'file' && typeof valor === 'string' && valor.startsWith('data:')) {
@@ -269,6 +292,22 @@ const processDynamicFields = async (
             tipo: campo.tipo,
             valor: cleanValue,
             mostrarEnQr: campo.mostrarEnQr !== false
+        });
+    }
+
+    if (isMinorOrEqual19 && !hasGuardianField) {
+        const fallbackGuardian = rawDatos.telefonoAcudiente;
+        if (isMissingRequiredValue('tel', fallbackGuardian)) {
+            throw new Error('Al tener 19 años o menos, debes ingresar el número del acudiente.');
+        }
+        const cleanGuardian = String(fallbackGuardian).trim();
+        datosProcesados.telefonoAcudiente = cleanGuardian;
+        datosResumen.push({
+            campoId: 'telefonoAcudiente',
+            label: 'Número del acudiente',
+            tipo: 'tel',
+            valor: cleanGuardian,
+            mostrarEnQr: true
         });
     }
 
@@ -486,6 +525,46 @@ export const getPublicPassByCode = async (req: Request, res: Response) => {
         });
     } catch (error: any) {
         return res.status(500).json({ message: 'Error al consultar pase', error: error.message });
+    }
+};
+
+export const getPublicTicketByCode = async (req: Request, res: Response) => {
+    try {
+        const codigo = (req.params.codigo || '').trim().toUpperCase();
+        const submission = await DynamicFormSubmission.findOne({ 'tickets.codigo': codigo })
+            .populate(
+                'formularioId',
+                'titulo organizador slogan fechaEvento lugarEvento horarioEvento imagenPortada imagenFondo colorAcento'
+            )
+            .lean();
+
+        if (!submission) {
+            return res.status(404).json({ message: 'Código QR no válido o no encontrado' });
+        }
+
+        const ticket = submission.tickets.find((t) => t.codigo === codigo);
+        const ticketsUsados = submission.tickets.filter((t) => t.usado).length;
+
+        return res.json({
+            ticket,
+            formulario: submission.formularioId,
+            submission: {
+                _id: submission._id,
+                codigoCompra: submission.codigoCompra,
+                createdAt: submission.createdAt,
+                datosResumen: submission.datosResumen.filter((d) => d.mostrarEnQr),
+                entradas: submission.entradas,
+                montoTotal: submission.montoTotal,
+                pago: { metodo: submission.pago?.metodo || '' },
+                ticketsResumen: {
+                    total: submission.tickets.length,
+                    usados: ticketsUsados,
+                    pendientes: submission.tickets.length - ticketsUsados
+                }
+            }
+        });
+    } catch (error: any) {
+        return res.status(500).json({ message: 'Error al consultar resultado del QR', error: error.message });
     }
 };
 

@@ -8,6 +8,7 @@ import {
     getFormById,
     getPublicFormBySlug,
     getPublicPassByCode,
+    getPublicTicketByCode,
     inspectTicketQr,
     listForms,
     listSubmissionsByForm,
@@ -22,6 +23,7 @@ const router = Router();
 router.get('/publico/:slug', getPublicFormBySlug);
 router.post('/publico/:slug/responder', submitPublicForm);
 router.get('/publico/pase/:codigoCompra', getPublicPassByCode);
+router.get('/publico/ticket/:codigo', getPublicTicketByCode);
 
 // Rutas administrativas y validación QR (requieren autenticación JWT)
 router.use(auth);

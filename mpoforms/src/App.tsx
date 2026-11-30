@@ -9,6 +9,7 @@ import { FormBuilderPage } from './pages/FormBuilderPage';
 import { FormSubmissionsPage } from './pages/FormSubmissionsPage';
 import { PublicFormPage } from './pages/PublicFormPage';
 import { QrValidatePage } from './pages/QrValidatePage';
+import { TicketResultPage } from './pages/TicketResultPage';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { token, loading } = useAuth();
@@ -81,14 +82,9 @@ export function App() {
               </ProtectedRoute>
             }
           />
-          <Route
-            path="/validar/:codigo"
-            element={
-              <ProtectedRoute>
-                <QrValidatePage />
-              </ProtectedRoute>
-            }
-          />
+          <Route path="/validar/:codigo" element={<TicketResultPage />} />
+          <Route path="/resultado/:codigo" element={<TicketResultPage />} />
+          <Route path="/pase/:codigo" element={<TicketResultPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>

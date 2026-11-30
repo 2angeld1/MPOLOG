@@ -128,6 +128,8 @@ export interface TicketValidationResponse {
     lugarEvento?: string;
     horarioEvento?: string;
     imagenPortada?: string;
+    imagenFondo?: string;
+    colorAcento?: string;
   };
   submission: {
     _id: string;

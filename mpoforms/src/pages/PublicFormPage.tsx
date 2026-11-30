@@ -90,6 +90,27 @@ export function PublicFormPage() {
     return form?.pagoConfig?.metodos.find((m) => m.nombre === metodoPago);
   }, [form, metodoPago]);
 
+  const isAgeFieldLabel = (label = '') => /\bedad\b/i.test(label);
+  const isGuardianFieldLabel = (label = '') => /acudiente|responsable|tutor/i.test(label);
+
+  const ageField = useMemo(
+    () => form?.campos.find((c) => isAgeFieldLabel(c.label)),
+    [form]
+  );
+
+  const hasGuardianField = useMemo(
+    () => Boolean(form?.campos.some((c) => isGuardianFieldLabel(c.label))),
+    [form]
+  );
+
+  const isMinorOrEqual19 = useMemo(() => {
+    if (!ageField) return false;
+    const raw = datos[ageField.id];
+    if (raw === undefined || raw === null || String(raw).trim() === '') return false;
+    const num = Number(raw);
+    return !Number.isNaN(num) && num <= 19;
+  }, [ageField, datos]);
+
   const handleFieldFile = async (campoId: string, e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -126,6 +147,23 @@ export function PublicFormPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!form || !slug) return;
+
+    if (isMinorOrEqual19) {
+      if (hasGuardianField) {
+        const missingGuardian = form.campos.find(
+          (c) =>
+            isGuardianFieldLabel(c.label) &&
+            (datos[c.id] === undefined || datos[c.id] === null || String(datos[c.id]).trim() === '')
+        );
+        if (missingGuardian) {
+          toast.error('Al tener 19 años o menos, debes ingresar el número del acudiente');
+          return;
+        }
+      } else if (!datos.telefonoAcudiente || String(datos.telefonoAcudiente).trim() === '') {
+        toast.error('Al tener 19 años o menos, debes ingresar el número del acudiente');
+        return;
+      }
+    }
 
     if (form.entradasConfig?.habilitado) {
       const hasUnlocked = form.entradasConfig.categorias.some(
@@ -361,7 +399,17 @@ export function PublicFormPage() {
                 <div className="space-y-4 pt-5 border-t border-white/10">
                   {form.campos.map((campo) => {
                     const inputId = `field-${campo.id}`;
-                    return (
+                    const isAgeField = isAgeFieldLabel(campo.label);
+                    const isGuardianField = isGuardianFieldLabel(campo.label);
+
+                    if (ageField && isGuardianField && !isMinorOrEqual19) {
+                      return null;
+                    }
+
+                    const effectiveRequired =
+                      ageField && isGuardianField ? isMinorOrEqual19 : campo.requerido;
+
+                    const fieldContent = (
                       <div key={campo.id} className="space-y-1.5">
                         {campo.tipo !== 'checkbox' && (
                           <label
@@ -369,7 +417,7 @@ export function PublicFormPage() {
                             className="block text-xs font-bold uppercase tracking-wider text-slate-300"
                           >
                             {campo.label}{' '}
-                            {campo.requerido ? (
+                            {effectiveRequired ? (
                               <span className="text-red-400">*</span>
                             ) : (
                               <span className="text-slate-500 font-normal lowercase">(opcional)</span>
@@ -380,7 +428,7 @@ export function PublicFormPage() {
                         {campo.tipo === 'textarea' ? (
                           <textarea
                             id={inputId}
-                            required={campo.requerido}
+                            required={effectiveRequired}
                             placeholder={campo.placeholder}
                             value={datos[campo.id] || ''}
                             onChange={(e) => setDatos((p) => ({ ...p, [campo.id]: e.target.value }))}
@@ -390,7 +438,7 @@ export function PublicFormPage() {
                         ) : campo.tipo === 'select' ? (
                           <select
                             id={inputId}
-                            required={campo.requerido}
+                            required={effectiveRequired}
                             value={datos[campo.id] || ''}
                             onChange={(e) => setDatos((p) => ({ ...p, [campo.id]: e.target.value }))}
                             className="w-full bg-slate-950/85 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
@@ -406,7 +454,7 @@ export function PublicFormPage() {
                           <label className="inline-flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                             <input
                               type="checkbox"
-                              required={campo.requerido}
+                              required={effectiveRequired}
                               checked={Boolean(datos[campo.id])}
                               onChange={(e) =>
                                 setDatos((p) => ({ ...p, [campo.id]: e.target.checked }))
@@ -414,7 +462,7 @@ export function PublicFormPage() {
                               className="w-4 h-4 accent-amber-500"
                             />
                             {campo.label}
-                            {campo.requerido && <span className="text-red-400">*</span>}
+                            {effectiveRequired && <span className="text-red-400">*</span>}
                           </label>
                         ) : campo.tipo === 'file' ? (
                           <label className="flex items-center justify-between bg-slate-950/85 border border-dashed border-slate-700 hover:border-amber-500 rounded-xl px-4 py-3 text-sm text-slate-300 cursor-pointer">
@@ -425,7 +473,7 @@ export function PublicFormPage() {
                             <input
                               type="file"
                               accept="image/*,application/pdf"
-                              required={campo.requerido && !datos[campo.id]}
+                              required={effectiveRequired && !datos[campo.id]}
                               className="hidden"
                               onChange={(e) => handleFieldFile(campo.id, e)}
                             />
@@ -434,12 +482,60 @@ export function PublicFormPage() {
                           <input
                             id={inputId}
                             type={campo.tipo}
-                            required={campo.requerido}
+                            required={effectiveRequired}
                             placeholder={campo.placeholder}
                             value={datos[campo.id] || ''}
                             onChange={(e) => setDatos((p) => ({ ...p, [campo.id]: e.target.value }))}
                             className="w-full bg-slate-950/85 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
                           />
+                        )}
+
+                        {isAgeField && (
+                          <p className="text-[11px] text-slate-400">
+                            Si tienes 19 años o menos, se solicitará el número de tu acudiente.
+                          </p>
+                        )}
+                      </div>
+                    );
+
+                    return (
+                      <div key={campo.id} className="space-y-4">
+                        {ageField && isGuardianField && isMinorOrEqual19 ? (
+                          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-3">
+                            <p className="text-xs text-amber-200 font-medium">
+                              Al tener 19 años o menos, es obligatorio ingresar el número de tu padre, madre o acudiente:
+                            </p>
+                            {fieldContent}
+                          </div>
+                        ) : (
+                          fieldContent
+                        )}
+
+                        {isAgeField && isMinorOrEqual19 && !hasGuardianField && (
+                          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 space-y-2">
+                            <p className="text-xs text-amber-200 font-medium">
+                              Al tener 19 años o menos, es obligatorio ingresar el número de tu padre, madre o acudiente:
+                            </p>
+                            <div className="space-y-1.5">
+                              <label
+                                htmlFor="field-telefonoAcudiente"
+                                className="block text-xs font-bold uppercase tracking-wider text-slate-300"
+                              >
+                                Número del acudiente <span className="text-red-400">*</span>
+                              </label>
+                              <input
+                                id="field-telefonoAcudiente"
+                                type="tel"
+                                required
+                                placeholder="Ej: 6123-4567"
+                                value={datos.telefonoAcudiente || ''}
+                                onChange={(e) =>
+                                  setDatos((p) => ({ ...p, telefonoAcudiente: e.target.value }))
+                                }
+                                className="w-full bg-slate-950/85 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                              />
+                            </div>
+                          </div>
                         )}
                       </div>
                     );

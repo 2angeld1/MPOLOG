@@ -97,6 +97,11 @@ export const formsService = {
     return data;
   },
 
+  async getPublicTicket(codigo: string): Promise<TicketValidationResponse> {
+    const { data } = await api.get(`/forms/publico/ticket/${encodeURIComponent(codigo)}`);
+    return data;
+  },
+
   async inspectQr(codigo: string): Promise<TicketValidationResponse> {
     const { data } = await api.get(`/forms/validar/${encodeURIComponent(codigo)}`);
     return data;
