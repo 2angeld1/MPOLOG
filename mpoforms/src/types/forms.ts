@@ -7,7 +7,15 @@ export type CampoTipo =
   | 'select'
   | 'checkbox'
   | 'date'
-  | 'file';
+  | 'file'
+  | 'actividad';
+
+export interface ActividadOpcion {
+  id: string;
+  nombre: string;
+  limite?: number | null;
+  ocupados?: number;
+}
 
 export interface CampoFormulario {
   id: string;
@@ -16,6 +24,8 @@ export interface CampoFormulario {
   placeholder?: string;
   requerido: boolean;
   opciones?: string[];
+  actividades?: ActividadOpcion[];
+  multiple?: boolean;
   mostrarEnQr?: boolean;
 }
 

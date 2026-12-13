@@ -9,7 +9,15 @@ export type CampoTipo =
     | 'select'
     | 'checkbox'
     | 'date'
-    | 'file';
+    | 'file'
+    | 'actividad';
+
+export interface IActividadOpcion {
+    id: string;
+    nombre: string;
+    limite?: number | null;
+    ocupados?: number;
+}
 
 export interface ICampoFormulario {
     id: string;
@@ -18,6 +26,8 @@ export interface ICampoFormulario {
     placeholder?: string;
     requerido: boolean;
     opciones?: string[];
+    actividades?: IActividadOpcion[];
+    multiple?: boolean;
     mostrarEnQr?: boolean;
 }
 
@@ -75,18 +85,41 @@ export interface IDynamicForm extends Document {
     updatedAt?: Date;
 }
 
+const ActividadOpcionSchema = new Schema<IActividadOpcion>(
+    {
+        id: { type: String, required: true },
+        nombre: { type: String, required: true, trim: true },
+        limite: { type: Number, default: null },
+        ocupados: { type: Number, default: 0 }
+    },
+    { _id: false }
+);
+
 const CampoFormularioSchema = new Schema<ICampoFormulario>(
     {
         id: { type: String, required: true },
         label: { type: String, required: true, trim: true },
         tipo: {
             type: String,
-            enum: ['text', 'email', 'tel', 'number', 'textarea', 'select', 'checkbox', 'date', 'file'],
+            enum: [
+                'text',
+                'email',
+                'tel',
+                'number',
+                'textarea',
+                'select',
+                'checkbox',
+                'date',
+                'file',
+                'actividad'
+            ],
             default: 'text'
         },
         placeholder: { type: String, default: '' },
         requerido: { type: Boolean, default: true },
         opciones: { type: [String], default: [] },
+        actividades: { type: [ActividadOpcionSchema], default: [] },
+        multiple: { type: Boolean, default: false },
         mostrarEnQr: { type: Boolean, default: true }
     },
     { _id: false }

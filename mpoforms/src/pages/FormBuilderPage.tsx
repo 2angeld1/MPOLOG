@@ -19,6 +19,7 @@ import toast from 'react-hot-toast';
 import { AdminLayout } from '../components/AdminLayout';
 import { fileToBase64, formsService } from '../services/api';
 import type {
+  ActividadOpcion,
   CampoFormulario,
   CampoTipo,
   CategoriaEntrada,
@@ -84,6 +85,7 @@ const FIELD_TYPES: { value: CampoTipo; label: string }[] = [
   { value: 'date', label: 'Fecha' },
   { value: 'textarea', label: 'Párrafo / Texto largo' },
   { value: 'select', label: 'Lista desplegable' },
+  { value: 'actividad', label: 'Actividad (con límite de cupos)' },
   { value: 'checkbox', label: 'Casilla de verificación' },
   { value: 'file', label: 'Archivo / Imagen' }
 ];
@@ -194,6 +196,44 @@ export function FormBuilderPage() {
     }));
   };
 
+  const addActividadToCampo = (campoIdx: number) => {
+    const newAct: ActividadOpcion = { id: uid(), nombre: '', limite: null, ocupados: 0 };
+    setForm((prev) => {
+      const next = [...prev.campos];
+      const current = next[campoIdx];
+      next[campoIdx] = {
+        ...current,
+        actividades: [...(current.actividades || []), newAct]
+      };
+      return { ...prev, campos: next };
+    });
+  };
+
+  const updateActividadInCampo = (
+    campoIdx: number,
+    actIdx: number,
+    patch: Partial<ActividadOpcion>
+  ) => {
+    setForm((prev) => {
+      const next = [...prev.campos];
+      const acts = [...(next[campoIdx].actividades || [])];
+      acts[actIdx] = { ...acts[actIdx], ...patch };
+      next[campoIdx] = { ...next[campoIdx], actividades: acts };
+      return { ...prev, campos: next };
+    });
+  };
+
+  const removeActividadFromCampo = (campoIdx: number, actIdx: number) => {
+    setForm((prev) => {
+      const next = [...prev.campos];
+      next[campoIdx] = {
+        ...next[campoIdx],
+        actividades: (next[campoIdx].actividades || []).filter((_, i) => i !== actIdx)
+      };
+      return { ...prev, campos: next };
+    });
+  };
+
   // Categorías de entradas
   const addCategoria = () => {
     const cat: CategoriaEntrada = {
@@ -277,6 +317,31 @@ export function FormBuilderPage() {
     if (emptyField) {
       toast.error('Todos los campos dinámicos deben tener un nombre/etiqueta');
       return;
+    }
+
+    for (const c of form.campos) {
+      if (c.tipo === 'actividad') {
+        const acts = c.actividades || [];
+        if (acts.length === 0) {
+          toast.error(`Agrega al menos una actividad en "${c.label}"`);
+          return;
+        }
+        const emptyAct = acts.find((a) => !a.nombre.trim());
+        if (emptyAct) {
+          toast.error(`Todas las actividades en "${c.label}" deben tener nombre`);
+          return;
+        }
+        const invalidLim = acts.find(
+          (a) =>
+            a.limite !== null &&
+            a.limite !== undefined &&
+            (!Number.isInteger(Number(a.limite)) || Number(a.limite) < 1)
+        );
+        if (invalidLim) {
+          toast.error(`El límite de "${invalidLim.nombre}" debe ser un entero mayor o igual a 1`);
+          return;
+        }
+      }
     }
 
     if (form.entradasConfig.habilitado) {
@@ -661,7 +726,17 @@ export function FormBuilderPage() {
                     </label>
                     <select
                       value={campo.tipo}
-                      onChange={(e) => updateCampo(idx, { tipo: e.target.value as CampoTipo })}
+                      onChange={(e) => {
+                        const nextTipo = e.target.value as CampoTipo;
+                        if (nextTipo === 'actividad' && (!campo.actividades || campo.actividades.length === 0)) {
+                          updateCampo(idx, {
+                            tipo: nextTipo,
+                            actividades: [{ id: uid(), nombre: '', limite: null, ocupados: 0 }]
+                          });
+                        } else {
+                          updateCampo(idx, { tipo: nextTipo });
+                        }
+                      }}
                       className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
                     >
                       {FIELD_TYPES.map((t) => (
@@ -734,6 +809,92 @@ export function FormBuilderPage() {
                       placeholder="Opción 1, Opción 2, Opción 3"
                       className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
                     />
+                  </div>
+                )}
+
+                {campo.tipo === 'actividad' && (
+                  <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-200 font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(campo.multiple)}
+                          onChange={(e) => updateCampo(idx, { multiple: e.target.checked })}
+                          className="accent-amber-500 w-4 h-4"
+                        />
+                        Permitir seleccionar varias actividades
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => addActividadToCampo(idx)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-300 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Agregar actividad
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {(campo.actividades || []).map((act, actIdx) => (
+                        <div
+                          key={act.id}
+                          className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center bg-slate-950/70 border border-slate-800/80 rounded-lg p-2.5"
+                        >
+                          <div className="sm:col-span-6">
+                            <label className="block text-[10px] uppercase text-slate-400 font-semibold mb-1">
+                              Actividad *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={act.nombre}
+                              onChange={(e) =>
+                                updateActividadInCampo(idx, actIdx, { nombre: e.target.value })
+                              }
+                              placeholder="Ej: Fútbol"
+                              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-4">
+                            <label className="block text-[10px] uppercase text-slate-400 font-semibold mb-1">
+                              Límite de personas (opcional)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={act.limite ?? ''}
+                              onChange={(e) =>
+                                updateActividadInCampo(idx, actIdx, {
+                                  limite:
+                                    e.target.value === '' ? null : parseInt(e.target.value, 10)
+                                })
+                              }
+                              placeholder="Sin límite"
+                              className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2 flex items-center justify-end gap-2 pt-4">
+                            {isEdit && (act.ocupados ?? 0) > 0 && (
+                              <span className="text-[11px] font-semibold text-amber-300">
+                                {act.ocupados}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => removeActividadFromCampo(idx, actIdx)}
+                              disabled={(campo.actividades || []).length <= 1}
+                              className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 disabled:opacity-30 text-red-400 cursor-pointer"
+                              title="Eliminar actividad"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
 

@@ -60,7 +60,20 @@ export function PublicFormPage() {
       .getPublicForm(slug)
       .then((data) => {
         setForm(data);
-        document.title = `${data.titulo} | MPO Forms`;
+        document.title = data.organizador
+          ? `${data.titulo} | ${data.organizador}`
+          : data.titulo;
+        const desc =
+          [data.organizador ? `Organiza: ${data.organizador}` : '', data.slogan || data.descripcion || '']
+            .filter(Boolean)
+            .join(' • ') || `Registro para ${data.titulo}`;
+        const setMeta = (selector: string, content: string) => {
+          const el = document.querySelector(selector);
+          if (el) el.setAttribute('content', content);
+        };
+        setMeta('meta[name="description"]', desc);
+        setMeta('meta[property="og:title"]', data.titulo);
+        setMeta('meta[property="og:description"]', desc);
         if (data.pagoConfig?.habilitado && data.pagoConfig.metodos.length > 0) {
           setMetodoPago(data.pagoConfig.metodos[0].nombre);
         }
@@ -159,9 +172,38 @@ export function PublicFormPage() {
     });
   };
 
+  const toggleActividadSelection = (
+    campoId: string,
+    actividadId: string,
+    multiple?: boolean
+  ) => {
+    setDatos((prev) => {
+      if (multiple) {
+        const current = Array.isArray(prev[campoId]) ? prev[campoId] : [];
+        const exists = current.includes(actividadId);
+        const next = exists
+          ? current.filter((id: string) => id !== actividadId)
+          : [...current, actividadId];
+        return { ...prev, [campoId]: next };
+      }
+      const next = prev[campoId] === actividadId ? '' : actividadId;
+      return { ...prev, [campoId]: next };
+    });
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!form || !slug) return;
+
+    for (const campo of form.campos) {
+      if (campo.tipo !== 'actividad') continue;
+      const val = datos[campo.id];
+      const count = Array.isArray(val) ? val.length : val ? 1 : 0;
+      if (campo.requerido && count === 0) {
+        toast.error(`Debes seleccionar una actividad en "${campo.label}"`);
+        return;
+      }
+    }
 
     if (isMinorOrEqual19) {
       if (hasGuardianField) {
@@ -238,6 +280,9 @@ export function PublicFormPage() {
     setComprobanteBase64('');
     setComprobanteNombre('');
     setResult(null);
+    if (slug) {
+      formsService.getPublicForm(slug).then(setForm).catch(() => {});
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -516,6 +561,78 @@ export function PublicFormPage() {
                             {campo.label}
                             {effectiveRequired && <span className="text-red-400">*</span>}
                           </label>
+                        ) : campo.tipo === 'actividad' ? (
+                          <div className="space-y-2">
+                            {campo.multiple && (
+                              <p className="text-[11px] text-slate-400">
+                                Puedes seleccionar una o varias actividades.
+                              </p>
+                            )}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              {(campo.actividades || []).map((act) => {
+                                const ocupados = act.ocupados || 0;
+                                const hasLimit = typeof act.limite === 'number';
+                                const disponibles = hasLimit
+                                  ? Math.max(0, (act.limite as number) - ocupados)
+                                  : null;
+                                const isFull = hasLimit && disponibles !== null && disponibles <= 0;
+                                const isSelected = campo.multiple
+                                  ? Array.isArray(datos[campo.id]) &&
+                                    datos[campo.id].includes(act.id)
+                                  : datos[campo.id] === act.id;
+
+                                return (
+                                  <button
+                                    key={act.id}
+                                    type="button"
+                                    disabled={isFull}
+                                    onClick={() =>
+                                      toggleActividadSelection(campo.id, act.id, campo.multiple)
+                                    }
+                                    className={`text-left rounded-xl border p-3.5 transition-all ${
+                                      isFull
+                                        ? 'bg-slate-950/40 border-slate-800/60 opacity-55 cursor-not-allowed'
+                                        : isSelected
+                                          ? 'bg-amber-500/15 border-amber-500 text-white cursor-pointer'
+                                          : 'bg-slate-950/85 border-slate-800 text-slate-200 hover:border-slate-700 cursor-pointer'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="text-sm font-bold">{act.nombre}</span>
+                                      <span
+                                        className={`w-4 h-4 ${
+                                          campo.multiple ? 'rounded-md' : 'rounded-full'
+                                        } border flex items-center justify-center shrink-0 ${
+                                          isSelected
+                                            ? 'border-amber-400 bg-amber-500'
+                                            : 'border-slate-600'
+                                        }`}
+                                      >
+                                        {isSelected && (
+                                          <span className="w-1.5 h-1.5 rounded-full bg-slate-950" />
+                                        )}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] mt-1">
+                                      {hasLimit ? (
+                                        isFull ? (
+                                          <span className="text-red-400 font-bold">
+                                            Cupo lleno ({act.limite}/{act.limite})
+                                          </span>
+                                        ) : (
+                                          <span className="text-emerald-400 font-semibold">
+                                            {disponibles} de {act.limite} cupos disponibles
+                                          </span>
+                                        )
+                                      ) : (
+                                        <span className="text-slate-400">Cupos disponibles</span>
+                                      )}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
                         ) : campo.tipo === 'file' ? (
                           <label className="flex items-center justify-between bg-slate-950/85 border border-dashed border-slate-700 hover:border-amber-500 rounded-xl px-4 py-3 text-sm text-slate-300 cursor-pointer">
                             <span className="inline-flex items-center gap-2">

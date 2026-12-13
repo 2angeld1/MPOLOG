@@ -28,12 +28,19 @@ export interface ITicketQr {
     validadoPorNombre?: string;
 }
 
+export interface IActividadSeleccionada {
+    campoId: string;
+    actividadId: string;
+    nombre: string;
+}
+
 export interface IDynamicFormSubmission extends Document {
     formularioId: mongoose.Types.ObjectId;
     slug: string;
     codigoCompra: string;
     datos: Record<string, any>;
     datosResumen: IDatoRespuesta[];
+    actividadesSeleccionadas?: IActividadSeleccionada[];
     entradas: IEntradaSeleccionada[];
     montoTotal: number;
     pago: {
@@ -82,6 +89,15 @@ const TicketQrSchema = new Schema<ITicketQr>(
     { _id: false }
 );
 
+const ActividadSeleccionadaSchema = new Schema<IActividadSeleccionada>(
+    {
+        campoId: { type: String, required: true },
+        actividadId: { type: String, required: true },
+        nombre: { type: String, required: true }
+    },
+    { _id: false }
+);
+
 const DynamicFormSubmissionSchema = new Schema<IDynamicFormSubmission>(
     {
         formularioId: {
@@ -94,6 +110,7 @@ const DynamicFormSubmissionSchema = new Schema<IDynamicFormSubmission>(
         codigoCompra: { type: String, required: true, unique: true },
         datos: { type: Schema.Types.Mixed, default: {} },
         datosResumen: { type: [DatoRespuestaSchema], default: [] },
+        actividadesSeleccionadas: { type: [ActividadSeleccionadaSchema], default: [] },
         entradas: { type: [EntradaSeleccionadaSchema], default: [] },
         montoTotal: { type: Number, default: 0 },
         pago: {

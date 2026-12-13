@@ -1,8 +1,9 @@
 import { Request, Response } from 'express';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
-import DynamicForm, { IDynamicForm } from '../models/DynamicForm';
+import DynamicForm, { ICampoFormulario, IDynamicForm } from '../models/DynamicForm';
 import DynamicFormSubmission, {
+    IActividadSeleccionada,
     IDatoRespuesta,
     IEntradaSeleccionada,
     ITicketQr
@@ -166,6 +167,99 @@ const normalizeAndValidateQrConfig = async (
     return base;
 };
 
+const getActivityOccupancyMap = async (
+    formularioId: mongoose.Types.ObjectId | string
+): Promise<Map<string, number>> => {
+    const rows = await DynamicFormSubmission.aggregate([
+        { $match: { formularioId: new mongoose.Types.ObjectId(String(formularioId)) } },
+        { $unwind: '$actividadesSeleccionadas' },
+        {
+            $group: {
+                _id: {
+                    campoId: '$actividadesSeleccionadas.campoId',
+                    actividadId: '$actividadesSeleccionadas.actividadId'
+                },
+                count: { $sum: 1 }
+            }
+        }
+    ]);
+    const map = new Map<string, number>();
+    for (const r of rows) {
+        map.set(`${r._id.campoId}::${r._id.actividadId}`, r.count);
+    }
+    return map;
+};
+
+const normalizeAndValidateCampos = async (
+    rawCampos: any[],
+    existingFormId?: string,
+    resetOccupancy = false
+): Promise<ICampoFormulario[]> => {
+    if (!Array.isArray(rawCampos)) return [];
+    const occupancyMap =
+        existingFormId && !resetOccupancy
+            ? await getActivityOccupancyMap(existingFormId)
+            : new Map<string, number>();
+
+    return rawCampos.map((c: any) => {
+        const tipo = c?.tipo || 'text';
+        const campo: ICampoFormulario = {
+            id: String(c?.id || crypto.randomBytes(4).toString('hex')),
+            label: String(c?.label || '').trim(),
+            tipo,
+            placeholder: String(c?.placeholder || ''),
+            requerido: Boolean(c?.requerido),
+            opciones: Array.isArray(c?.opciones) ? c.opciones : [],
+            actividades: [],
+            multiple: Boolean(c?.multiple),
+            mostrarEnQr: c?.mostrarEnQr !== false
+        };
+
+        if (tipo === 'actividad') {
+            const rawActs = Array.isArray(c?.actividades) ? c.actividades : [];
+            if (rawActs.length === 0) {
+                throw new Error(
+                    `El campo de actividad "${campo.label || 'sin nombre'}" debe tener al menos una actividad.`
+                );
+            }
+            campo.actividades = rawActs.map((a: any) => {
+                const nombre = String(a?.nombre || '').trim();
+                if (!nombre) {
+                    throw new Error(
+                        `Todas las actividades en "${campo.label || 'Actividad'}" deben tener nombre.`
+                    );
+                }
+                const actId = String(a?.id || crypto.randomBytes(4).toString('hex'));
+                const rawLim = a?.limite;
+                let limite: number | null = null;
+                if (rawLim !== null && rawLim !== undefined && String(rawLim).trim() !== '') {
+                    const parsed = Number(rawLim);
+                    if (!Number.isInteger(parsed) || parsed < 1) {
+                        throw new Error(
+                            `El límite de la actividad "${nombre}" debe ser un número entero mayor o igual a 1.`
+                        );
+                    }
+                    limite = parsed;
+                }
+
+                const ocupados = resetOccupancy
+                    ? 0
+                    : occupancyMap.get(`${campo.id}::${actId}`) || 0;
+
+                if (limite !== null && ocupados > limite) {
+                    throw new Error(
+                        `No puedes bajar el límite de "${nombre}" a ${limite} porque ya hay ${ocupados} inscrito(s).`
+                    );
+                }
+
+                return { id: actId, nombre, limite, ocupados };
+            });
+        }
+
+        return campo;
+    });
+};
+
 export const uploadFormAsset = async (req: AuthRequest, res: Response) => {
     try {
         const { image, folder } = req.body;
@@ -271,10 +365,12 @@ export const createForm = async (req: AuthRequest, res: Response) => {
         }
 
         let validatedQrConfig;
+        let validatedCampos;
         try {
             validatedQrConfig = await normalizeAndValidateQrConfig(qrConfig);
-        } catch (qrErr: any) {
-            return res.status(400).json({ message: qrErr.message });
+            validatedCampos = await normalizeAndValidateCampos(campos);
+        } catch (validationErr: any) {
+            return res.status(400).json({ message: validationErr.message });
         }
 
         const portadaUrl = await resolveImageAsset(imagenPortada, 'mpoforms_portadas');
@@ -292,7 +388,7 @@ export const createForm = async (req: AuthRequest, res: Response) => {
             imagenPortada: portadaUrl,
             imagenFondo: fondoUrl,
             colorAcento: colorAcento || '#f59e0b',
-            campos: Array.isArray(campos) ? campos : [],
+            campos: validatedCampos,
             entradasConfig: entradasConfig || { habilitado: false, categorias: [] },
             pagoConfig: pagoConfig || { habilitado: false, metodos: [] },
             qrConfig: validatedQrConfig,
@@ -341,6 +437,14 @@ export const updateForm = async (req: AuthRequest, res: Response) => {
                 updates.qrConfig = await normalizeAndValidateQrConfig(updates.qrConfig, id);
             } catch (qrErr: any) {
                 return res.status(400).json({ message: qrErr.message });
+            }
+        }
+
+        if (updates.campos !== undefined) {
+            try {
+                updates.campos = await normalizeAndValidateCampos(updates.campos, id);
+            } catch (campoErr: any) {
+                return res.status(400).json({ message: campoErr.message });
             }
         }
 
@@ -410,8 +514,10 @@ export const duplicateForm = async (req: AuthRequest, res: Response) => {
         }
 
         let validatedQrConfig;
+        let clonedCampos;
         try {
             validatedQrConfig = await normalizeAndValidateQrConfig(rawQrConfig);
+            clonedCampos = await normalizeAndValidateCampos(source.campos || [], undefined, true);
         } catch (qrErr: any) {
             return res.status(400).json({ message: qrErr.message });
         }
@@ -428,7 +534,7 @@ export const duplicateForm = async (req: AuthRequest, res: Response) => {
             imagenPortada: source.imagenPortada || '',
             imagenFondo: source.imagenFondo || '',
             colorAcento: source.colorAcento || '#f59e0b',
-            campos: source.campos || [],
+            campos: clonedCampos,
             entradasConfig: source.entradasConfig || { habilitado: false, categorias: [] },
             pagoConfig: source.pagoConfig || { habilitado: false, metodos: [] },
             qrConfig: validatedQrConfig,
@@ -486,9 +592,14 @@ const isGuardianFieldLabel = (label: string = ''): boolean => /acudiente|respons
 const processDynamicFields = async (
     form: IDynamicForm,
     rawDatos: Record<string, any>
-): Promise<{ datosProcesados: Record<string, any>; datosResumen: IDatoRespuesta[] }> => {
+): Promise<{
+    datosProcesados: Record<string, any>;
+    datosResumen: IDatoRespuesta[];
+    actividadesSeleccionadas: IActividadSeleccionada[];
+}> => {
     const datosProcesados: Record<string, any> = {};
     const datosResumen: IDatoRespuesta[] = [];
+    const actividadesSeleccionadas: IActividadSeleccionada[] = [];
 
     const ageField = form.campos.find((c) => isAgeFieldLabel(c.label));
     const rawAgeValue = ageField ? (rawDatos[ageField.id] ?? rawDatos[ageField.label]) : undefined;
@@ -505,6 +616,57 @@ const processDynamicFields = async (
 
         const isFieldRequired =
             ageField && isGuardianField ? isMinorOrEqual19 : campo.requerido;
+
+        if (campo.tipo === 'actividad') {
+            const rawArr = Array.isArray(valor)
+                ? valor
+                : valor !== undefined && valor !== null && String(valor).trim() !== ''
+                  ? [valor]
+                  : [];
+            const selectedKeys = Array.from(
+                new Set(rawArr.map((v) => String(v).trim()).filter(Boolean))
+            );
+
+            if (isFieldRequired && selectedKeys.length === 0) {
+                throw new Error(`Debes seleccionar una actividad en "${campo.label}".`);
+            }
+            if (!campo.multiple && selectedKeys.length > 1) {
+                throw new Error(`Solo puedes seleccionar una actividad en "${campo.label}".`);
+            }
+
+            const actividadesList = campo.actividades || [];
+            const matched = selectedKeys.map((key) => {
+                const found = actividadesList.find((a) => a.id === key || a.nombre === key);
+                if (!found) {
+                    throw new Error(`Actividad no válida en "${campo.label}".`);
+                }
+                if (typeof found.limite === 'number' && (found.ocupados || 0) >= found.limite) {
+                    throw new Error(
+                        `La actividad "${found.nombre}" ya alcanzó su límite de ${found.limite} cupos.`
+                    );
+                }
+                return found;
+            });
+
+            for (const act of matched) {
+                actividadesSeleccionadas.push({
+                    campoId: campo.id,
+                    actividadId: act.id,
+                    nombre: act.nombre
+                });
+            }
+
+            const cleanValue = matched.map((a) => a.nombre).join(', ');
+            datosProcesados[campo.id] = cleanValue;
+            datosResumen.push({
+                campoId: campo.id,
+                label: campo.label,
+                tipo: campo.tipo,
+                valor: cleanValue,
+                mostrarEnQr: campo.mostrarEnQr !== false
+            });
+            continue;
+        }
 
         if (isFieldRequired && isMissingRequiredValue(campo.tipo, valor)) {
             if (isGuardianField && isMinorOrEqual19) {
@@ -548,7 +710,7 @@ const processDynamicFields = async (
         });
     }
 
-    return { datosProcesados, datosResumen };
+    return { datosProcesados, datosResumen, actividadesSeleccionadas };
 };
 
 const processTicketSelection = (
@@ -711,6 +873,57 @@ export const submitPublicForm = async (req: Request, res: Response) => {
             }
         }
 
+        const reservedActivities: IActividadSeleccionada[] = [];
+        const rollbackActivities = async () => {
+            for (const act of reservedActivities) {
+                await DynamicForm.updateOne(
+                    { _id: form._id },
+                    { $inc: { 'campos.$[c].actividades.$[a].ocupados': -1 } },
+                    { arrayFilters: [{ 'c.id': act.campoId }, { 'a.id': act.actividadId }] }
+                ).catch(() => {});
+            }
+        };
+
+        for (const selected of processedFields.actividadesSeleccionadas) {
+            const campoDef = form.campos.find((c) => c.id === selected.campoId);
+            const actDef = campoDef?.actividades?.find((a) => a.id === selected.actividadId);
+            const actMatch: Record<string, any> = { id: selected.actividadId };
+            if (typeof actDef?.limite === 'number') {
+                actMatch.$or = [
+                    { ocupados: { $lt: actDef.limite } },
+                    { ocupados: null },
+                    { ocupados: { $exists: false } }
+                ];
+            }
+
+            const actUpdated = await DynamicForm.findOneAndUpdate(
+                {
+                    _id: form._id,
+                    activo: true,
+                    campos: {
+                        $elemMatch: {
+                            id: selected.campoId,
+                            actividades: { $elemMatch: actMatch }
+                        }
+                    }
+                },
+                { $inc: { 'campos.$[c].actividades.$[a].ocupados': 1 } },
+                {
+                    new: true,
+                    arrayFilters: [{ 'c.id': selected.campoId }, { 'a.id': selected.actividadId }]
+                }
+            );
+
+            if (!actUpdated) {
+                await rollbackActivities();
+                return res.status(409).json({
+                    message: `La actividad "${selected.nombre}" ya alcanzó su límite máximo de cupos.`
+                });
+            }
+
+            reservedActivities.push(selected);
+        }
+
         const ticketsCountNeeded = countTicketsNeeded(form, processedTickets.totalTickets);
         let startNumeroQr: number | null = null;
         let reservedQrCount = 0;
@@ -747,6 +960,7 @@ export const submitPublicForm = async (req: Request, res: Response) => {
             );
 
             if (!updatedFormAfterReserve) {
+                await rollbackActivities();
                 const latestForm = await DynamicForm.findById(form._id).lean();
                 const cupos = latestForm ? computeQrCuposInfo(latestForm) : null;
                 const disponibles = cupos?.disponibles ?? 0;
@@ -780,6 +994,7 @@ export const submitPublicForm = async (req: Request, res: Response) => {
             codigoCompra,
             datos: processedFields.datosProcesados,
             datosResumen: processedFields.datosResumen,
+            actividadesSeleccionadas: processedFields.actividadesSeleccionadas,
             entradas: processedTickets.entradas,
             montoTotal: processedTickets.montoTotal,
             pago: {
@@ -792,6 +1007,7 @@ export const submitPublicForm = async (req: Request, res: Response) => {
         try {
             await submission.save();
         } catch (saveErr) {
+            await rollbackActivities();
             if (reservedQrCount > 0) {
                 await DynamicForm.updateOne(
                     { _id: form._id },
@@ -935,6 +1151,24 @@ export const deleteSubmission = async (req: AuthRequest, res: Response) => {
             await DynamicForm.updateOne(
                 { _id: deleted.formularioId },
                 { $set: { 'qrConfig.ultimoNumero': nextUltimo } }
+            );
+        }
+
+        if (parentForm && deleted.actividadesSeleccionadas?.length) {
+            const occupancyMap = await getActivityOccupancyMap(deleted.formularioId);
+            const syncedCampos = (parentForm.campos || []).map((c) => {
+                if (c.tipo !== 'actividad' || !c.actividades?.length) return c;
+                return {
+                    ...c,
+                    actividades: c.actividades.map((a) => ({
+                        ...a,
+                        ocupados: occupancyMap.get(`${c.id}::${a.id}`) || 0
+                    }))
+                };
+            });
+            await DynamicForm.updateOne(
+                { _id: deleted.formularioId },
+                { $set: { campos: syncedCampos } }
             );
         }
 
