@@ -18,6 +18,7 @@ export interface IEntradaSeleccionada {
 
 export interface ITicketQr {
     codigo: string;
+    numeroQr?: number;
     categoriaNombre: string;
     numero: number;
     totalEnCompra: number;
@@ -69,6 +70,7 @@ const EntradaSeleccionadaSchema = new Schema<IEntradaSeleccionada>(
 const TicketQrSchema = new Schema<ITicketQr>(
     {
         codigo: { type: String, required: true },
+        numeroQr: { type: Number, required: false },
         categoriaNombre: { type: String, required: true },
         numero: { type: Number, required: true },
         totalEnCompra: { type: Number, required: true },
@@ -106,6 +108,13 @@ const DynamicFormSubmissionSchema = new Schema<IDynamicFormSubmission>(
 );
 
 DynamicFormSubmissionSchema.index({ 'tickets.codigo': 1 }, { unique: true, sparse: true });
+DynamicFormSubmissionSchema.index(
+    { 'tickets.numeroQr': 1 },
+    {
+        unique: true,
+        partialFilterExpression: { 'tickets.numeroQr': { $type: 'number' } }
+    }
+);
 
 export default mongoose.model<IDynamicFormSubmission>(
     'DynamicFormSubmission',

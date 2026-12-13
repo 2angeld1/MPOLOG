@@ -62,6 +62,24 @@ export const formsService = {
     return data;
   },
 
+  async duplicate(
+    id: string,
+    payload: {
+      titulo: string;
+      slug?: string;
+      organizador?: string;
+      activo?: boolean;
+      qrConfig?: {
+        rangoHabilitado?: boolean;
+        numeroMin?: number | null;
+        numeroMax?: number | null;
+      };
+    }
+  ): Promise<DynamicForm> {
+    const { data } = await api.post(`/forms/${id}/duplicate`, payload);
+    return data;
+  },
+
   async remove(id: string): Promise<void> {
     await api.delete(`/forms/${id}`);
   },

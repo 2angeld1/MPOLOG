@@ -14,6 +14,7 @@ import toast from 'react-hot-toast';
 import { AdminLayout } from '../components/AdminLayout';
 import { formsService } from '../services/api';
 import type { DynamicForm, DynamicFormSubmission } from '../types/forms';
+import { formatQrNumber } from '../utils/qrFormatting';
 
 export function FormSubmissionsPage() {
   const { id } = useParams<{ id: string }>();
@@ -57,7 +58,12 @@ export function FormSubmissionsPage() {
     const q = search.toLowerCase();
     const inCode = s.codigoCompra.toLowerCase().includes(q);
     const inDatos = s.datosResumen.some((d) => String(d.valor).toLowerCase().includes(q));
-    const inTickets = s.tickets.some((t) => t.codigo.toLowerCase().includes(q));
+    const inTickets = s.tickets.some(
+      (t) =>
+        t.codigo.toLowerCase().includes(q) ||
+        (t.numeroQr !== undefined &&
+          (String(t.numeroQr).includes(q) || formatQrNumber(t.numeroQr).toLowerCase().includes(q)))
+    );
     return inCode || inDatos || inTickets;
   });
 
@@ -84,6 +90,7 @@ export function FormSubmissionsPage() {
       'Monto Total',
       'Método Pago',
       'Comprobante',
+      'Números QR',
       'QRs Validados'
     ];
 
@@ -103,6 +110,9 @@ export function FormSubmissionsPage() {
         : [];
 
       const usados = s.tickets.filter((t) => t.usado).length;
+      const qrLabels = s.tickets
+        .map((t) => (t.numeroQr !== undefined ? `${formatQrNumber(t.numeroQr)} (${t.codigo})` : t.codigo))
+        .join(' | ');
 
       return [
         s.codigoCompra,
@@ -112,6 +122,7 @@ export function FormSubmissionsPage() {
         s.montoTotal.toFixed(2),
         s.pago?.metodo || '',
         s.pago?.comprobanteUrl || '',
+        qrLabels,
         `${usados}/${s.tickets.length}`
       ]
         .map(escapeCell)
@@ -288,6 +299,11 @@ export function FormSubmissionsPage() {
                     <td className="p-3.5 min-w-[190px] space-y-1">
                       {s.tickets.map((t) => (
                         <div key={t.codigo} className="flex items-center gap-2 text-xs">
+                          {t.numeroQr !== undefined && (
+                            <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px]">
+                              {formatQrNumber(t.numeroQr)}
+                            </span>
+                          )}
                           <Link
                             to={`/validar/${t.codigo}`}
                             className="font-mono text-slate-300 hover:text-amber-400 underline"

@@ -35,6 +35,17 @@ export interface MetodoPago {
   instrucciones?: string;
 }
 
+export interface QrCuposInfo {
+  rangoHabilitado: boolean;
+  numeroMin: number;
+  numeroMax: number;
+  ultimoNumero: number;
+  capacidadTotal: number;
+  emitidos: number;
+  disponibles: number;
+  agotado: boolean;
+}
+
 export interface DynamicForm {
   _id?: string;
   slug: string;
@@ -63,7 +74,12 @@ export interface DynamicForm {
     habilitado: boolean;
     modo: 'individual' | 'unico';
     tituloPase?: string;
+    rangoHabilitado?: boolean;
+    numeroMin?: number | null;
+    numeroMax?: number | null;
+    ultimoNumero?: number | null;
   };
+  cuposInfo?: QrCuposInfo | null;
   activo: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -92,6 +108,7 @@ export interface EntradaSeleccionada {
 
 export interface TicketQr {
   codigo: string;
+  numeroQr?: number;
   categoriaNombre: string;
   numero: number;
   totalEnCompra: number;

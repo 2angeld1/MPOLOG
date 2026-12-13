@@ -18,6 +18,7 @@ import toast from 'react-hot-toast';
 import { AdminLayout } from '../components/AdminLayout';
 import { formsService } from '../services/api';
 import type { TicketValidationResponse } from '../types/forms';
+import { formatQrNumber } from '../utils/qrFormatting';
 
 const extractTicketCode = (raw: string): string => {
   const trimmed = raw.trim();
@@ -225,9 +226,16 @@ export function QrValidatePage() {
                   >
                     {data.ticket.usado ? 'QR Ya Utilizado' : 'Entrada Válida'}
                   </div>
-                  <div className="text-xs text-slate-300">
-                    {data.formulario.titulo} •{' '}
-                    <span className="font-mono font-bold">{data.ticket.codigo}</span>
+                  <div className="text-xs text-slate-300 flex flex-wrap items-center gap-1.5">
+                    {data.ticket.numeroQr !== undefined && (
+                      <span className="font-mono font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        QR {formatQrNumber(data.ticket.numeroQr)}
+                      </span>
+                    )}
+                    <span>
+                      {data.formulario.titulo} •{' '}
+                      <span className="font-mono font-bold">{data.ticket.codigo}</span>
+                    </span>
                   </div>
                   {data.ticket.usado && data.ticket.fechaUso && (
                     <div className="text-xs text-red-200/80 mt-0.5">

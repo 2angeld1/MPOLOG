@@ -64,6 +64,10 @@ export interface IDynamicForm extends Document {
         habilitado: boolean;
         modo: 'individual' | 'unico';
         tituloPase?: string;
+        rangoHabilitado?: boolean;
+        numeroMin?: number | null;
+        numeroMax?: number | null;
+        ultimoNumero?: number | null;
     };
     activo: boolean;
     creadoPor?: mongoose.Types.ObjectId;
@@ -143,7 +147,11 @@ const DynamicFormSchema = new Schema<IDynamicForm>(
         qrConfig: {
             habilitado: { type: Boolean, default: true },
             modo: { type: String, enum: ['individual', 'unico'], default: 'individual' },
-            tituloPase: { type: String, default: 'Entrada Digital' }
+            tituloPase: { type: String, default: 'Entrada Digital' },
+            rangoHabilitado: { type: Boolean, default: false },
+            numeroMin: { type: Number, default: null },
+            numeroMax: { type: Number, default: null },
+            ultimoNumero: { type: Number, default: null }
         },
         activo: { type: Boolean, default: true },
         creadoPor: { type: Schema.Types.ObjectId, ref: 'User', required: false }

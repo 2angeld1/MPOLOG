@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -12,7 +12,8 @@ import {
   CreditCard,
   QrCode,
   Upload,
-  Lock
+  Lock,
+  AlertTriangle
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { AdminLayout } from '../components/AdminLayout';
@@ -24,17 +25,14 @@ import type {
   DynamicForm,
   MetodoPago
 } from '../types/forms';
+import {
+  findOverlappingRangeForm,
+  formatQrNumber,
+  slugify,
+  suggestNextQrRange
+} from '../utils/qrFormatting';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
-
-const slugify = (val: string) =>
-  val
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9-_]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
 
 const emptyForm: DynamicForm = {
   slug: '',
@@ -70,7 +68,10 @@ const emptyForm: DynamicForm = {
   qrConfig: {
     habilitado: true,
     modo: 'individual',
-    tituloPase: 'Entrada Digital'
+    tituloPase: 'Entrada Digital',
+    rangoHabilitado: false,
+    numeroMin: null,
+    numeroMax: null
   },
   activo: true
 };
@@ -93,10 +94,18 @@ export function FormBuilderPage() {
   const navigate = useNavigate();
 
   const [form, setForm] = useState<DynamicForm>(emptyForm);
+  const [existingForms, setExistingForms] = useState<DynamicForm[]>([]);
   const [slugTouched, setSlugTouched] = useState(false);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [uploadingAsset, setUploadingAsset] = useState<'portada' | 'fondo' | null>(null);
+
+  useEffect(() => {
+    formsService
+      .list()
+      .then(setExistingForms)
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!id) return;
@@ -286,6 +295,19 @@ export function FormBuilderPage() {
       }
     }
 
+    if (form.qrConfig.habilitado && form.qrConfig.rangoHabilitado) {
+      const min = Number(form.qrConfig.numeroMin);
+      const max = Number(form.qrConfig.numeroMax);
+      if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) {
+        toast.error('El rango de numeración QR debe tener enteros válidos (mínimo >= 1 y máximo >= mínimo)');
+        return;
+      }
+      if (overlappingForm) {
+        toast.error(`El rango QR se cruza con "${overlappingForm.titulo}". Usa un rango diferente.`);
+        return;
+      }
+    }
+
     setSaving(true);
     try {
       const payload: DynamicForm = {
@@ -313,6 +335,13 @@ export function FormBuilderPage() {
       setSaving(false);
     }
   };
+
+  const qrMinNum = Number(form.qrConfig.numeroMin);
+  const qrMaxNum = Number(form.qrConfig.numeroMax);
+  const overlappingForm = useMemo(() => {
+    if (!form.qrConfig.habilitado || !form.qrConfig.rangoHabilitado) return undefined;
+    return findOverlappingRangeForm(existingForms, qrMinNum, qrMaxNum, id);
+  }, [existingForms, form.qrConfig.habilitado, form.qrConfig.rangoHabilitado, qrMinNum, qrMaxNum, id]);
 
   if (loading) {
     return (
@@ -391,13 +420,13 @@ export function FormBuilderPage() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Organizador
+                Organizador / Anfitrión
               </label>
               <input
                 type="text"
                 value={form.organizador || ''}
                 onChange={(e) => setForm((prev) => ({ ...prev, organizador: e.target.value }))}
-                placeholder="Ej: Fundación Mentor Club"
+                placeholder="Ej: Fundación Mentor Club / Depto. Logística"
                 className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
               />
             </div>
@@ -988,49 +1017,191 @@ export function FormBuilderPage() {
           </div>
 
           {form.qrConfig.habilitado && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-800">
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Modo de generación de QR
-                </label>
-                <select
-                  value={form.qrConfig.modo}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      qrConfig: {
-                        ...prev.qrConfig,
-                        modo: e.target.value as 'individual' | 'unico'
-                      }
-                    }))
-                  }
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
-                >
-                  <option value="individual">
-                    Individual (1 QR de un solo uso por cada entrada)
-                  </option>
-                  <option value="unico">
-                    Único (1 solo QR para toda la compra / envío)
-                  </option>
-                </select>
+            <div className="space-y-4 pt-2 border-t border-slate-800">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Modo de generación de QR
+                  </label>
+                  <select
+                    value={form.qrConfig.modo}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        qrConfig: {
+                          ...prev.qrConfig,
+                          modo: e.target.value as 'individual' | 'unico'
+                        }
+                      }))
+                    }
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                  >
+                    <option value="individual">
+                      Individual (1 QR de un solo uso por cada entrada)
+                    </option>
+                    <option value="unico">
+                      Único (1 solo QR para toda la compra / envío)
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Título del pase digital
+                  </label>
+                  <input
+                    type="text"
+                    value={form.qrConfig.tituloPase || ''}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        qrConfig: { ...prev.qrConfig, tituloPase: e.target.value }
+                      }))
+                    }
+                    placeholder="Ej: Entrada Digital - Mentor Fest 2027"
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Título del pase digital
-                </label>
-                <input
-                  type="text"
-                  value={form.qrConfig.tituloPase || ''}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      qrConfig: { ...prev.qrConfig, tituloPase: e.target.value }
-                    }))
-                  }
-                  placeholder="Ej: Entrada Digital - Mentor Fest 2027"
-                  className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500"
-                />
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.qrConfig.rangoHabilitado)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        const suggested = suggestNextQrRange(existingForms, id);
+                        setForm((prev) => ({
+                          ...prev,
+                          qrConfig: {
+                            ...prev.qrConfig,
+                            rangoHabilitado: checked,
+                            numeroMin: checked
+                              ? (prev.qrConfig.numeroMin ?? suggested.numeroMin)
+                              : null,
+                            numeroMax: checked
+                              ? (prev.qrConfig.numeroMax ?? suggested.numeroMax)
+                              : null
+                          }
+                        }));
+                      }}
+                      className="accent-amber-500 w-4 h-4"
+                    />
+                    Controlar numeración correlativa y cupo máximo (Mínimo - Máximo)
+                  </label>
+
+                  {form.qrConfig.rangoHabilitado && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const suggested = suggestNextQrRange(existingForms, id);
+                        setForm((prev) => ({
+                          ...prev,
+                          qrConfig: {
+                            ...prev.qrConfig,
+                            numeroMin: suggested.numeroMin,
+                            numeroMax: suggested.numeroMax
+                          }
+                        }));
+                      }}
+                      className="text-xs font-semibold text-amber-400 hover:text-amber-300 cursor-pointer"
+                    >
+                      Sugerir siguiente bloque de 100
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-400">
+                  Asigna un número único correlativo a cada QR (ej: 1–100, 101–200) para que no se repitan entre departamentos y cierra el registro al alcanzar el máximo.
+                </p>
+
+                {form.qrConfig.rangoHabilitado && (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-[11px] uppercase text-slate-400 font-semibold mb-1">
+                          Número mínimo (Desde) *
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={form.qrConfig.numeroMin ?? ''}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              qrConfig: {
+                                ...prev.qrConfig,
+                                numeroMin: e.target.value === '' ? null : parseInt(e.target.value, 10)
+                              }
+                            }))
+                          }
+                          placeholder="Ej: 1 o 101"
+                          className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] uppercase text-slate-400 font-semibold mb-1">
+                          Número máximo (Hasta) *
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={form.qrConfig.numeroMax ?? ''}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              qrConfig: {
+                                ...prev.qrConfig,
+                                numeroMax: e.target.value === '' ? null : parseInt(e.target.value, 10)
+                              }
+                            }))
+                          }
+                          placeholder="Ej: 100 o 200"
+                          className="w-full bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    {Number.isInteger(qrMinNum) &&
+                      Number.isInteger(qrMaxNum) &&
+                      qrMinNum >= 1 &&
+                      qrMaxNum >= qrMinNum && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                          <span>
+                            Capacidad total:{' '}
+                            <strong className="text-amber-400">
+                              {qrMaxNum - qrMinNum + 1} entradas QR
+                            </strong>{' '}
+                            ({formatQrNumber(qrMinNum)} al {formatQrNumber(qrMaxNum)})
+                          </span>
+                          {isEdit && form.cuposInfo?.rangoHabilitado && (
+                            <span className="text-slate-400">
+                              Emitidos:{' '}
+                              <strong className="text-white">
+                                {form.cuposInfo.emitidos} / {form.cuposInfo.capacidadTotal}
+                              </strong>
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                    {overlappingForm && (
+                      <div className="flex items-start gap-2 text-xs text-red-300 bg-red-500/10 border border-red-500/30 rounded-xl p-3">
+                        <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                        <span>
+                          El rango se cruza con <strong>{overlappingForm.titulo}</strong> (
+                          {formatQrNumber(overlappingForm.qrConfig?.numeroMin)} –{' '}
+                          {formatQrNumber(overlappingForm.qrConfig?.numeroMax)}). Los números de QR no pueden repetirse.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

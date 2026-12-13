@@ -39,6 +39,133 @@ const isMissingRequiredValue = (tipo: string, valor: any): boolean => {
     return false;
 };
 
+const computeQrCuposInfo = (form: Pick<IDynamicForm, 'qrConfig'>) => {
+    const qr = form.qrConfig;
+    if (!qr?.rangoHabilitado || typeof qr.numeroMin !== 'number' || typeof qr.numeroMax !== 'number') {
+        return null;
+    }
+    const numeroMin = qr.numeroMin;
+    const numeroMax = qr.numeroMax;
+    const capacidadTotal = Math.max(0, numeroMax - numeroMin + 1);
+    const ultimoNumero = typeof qr.ultimoNumero === 'number' ? qr.ultimoNumero : numeroMin - 1;
+    const disponibles = Math.max(0, numeroMax - ultimoNumero);
+    const emitidos = Math.max(0, Math.min(capacidadTotal, ultimoNumero - numeroMin + 1));
+    return {
+        rangoHabilitado: true,
+        numeroMin,
+        numeroMax,
+        ultimoNumero,
+        capacidadTotal,
+        emitidos,
+        disponibles,
+        agotado: disponibles <= 0
+    };
+};
+
+const getIssuedQrBounds = async (
+    formularioId: mongoose.Types.ObjectId | string
+): Promise<{ minIssued: number | null; maxIssued: number | null }> => {
+    const [bounds] = await DynamicFormSubmission.aggregate([
+        { $match: { formularioId: new mongoose.Types.ObjectId(String(formularioId)) } },
+        { $unwind: '$tickets' },
+        { $match: { 'tickets.numeroQr': { $type: 'number' } } },
+        {
+            $group: {
+                _id: null,
+                minIssued: { $min: '$tickets.numeroQr' },
+                maxIssued: { $max: '$tickets.numeroQr' }
+            }
+        }
+    ]);
+    return {
+        minIssued: typeof bounds?.minIssued === 'number' ? bounds.minIssued : null,
+        maxIssued: typeof bounds?.maxIssued === 'number' ? bounds.maxIssued : null
+    };
+};
+
+const suggestNextQrRange = async (): Promise<{ numeroMin: number; numeroMax: number }> => {
+    const latest = await DynamicForm.findOne({
+        'qrConfig.rangoHabilitado': true,
+        'qrConfig.numeroMax': { $ne: null }
+    })
+        .sort({ 'qrConfig.numeroMax': -1 })
+        .select('qrConfig.numeroMax')
+        .lean();
+    const nextMin = (latest?.qrConfig?.numeroMax || 0) + 1;
+    return { numeroMin: nextMin, numeroMax: nextMin + 99 };
+};
+
+const normalizeAndValidateQrConfig = async (
+    rawQrConfig: any,
+    excludeFormId?: string
+): Promise<IDynamicForm['qrConfig']> => {
+    const base: IDynamicForm['qrConfig'] = {
+        habilitado: rawQrConfig?.habilitado !== undefined ? Boolean(rawQrConfig.habilitado) : true,
+        modo: rawQrConfig?.modo === 'unico' ? 'unico' : 'individual',
+        tituloPase: rawQrConfig?.tituloPase || 'Entrada Digital',
+        rangoHabilitado: Boolean(rawQrConfig?.rangoHabilitado),
+        numeroMin: null,
+        numeroMax: null,
+        ultimoNumero: null
+    };
+
+    if (!base.rangoHabilitado) {
+        return base;
+    }
+
+    const numeroMin = Number(rawQrConfig?.numeroMin);
+    const numeroMax = Number(rawQrConfig?.numeroMax);
+    if (
+        !Number.isInteger(numeroMin) ||
+        !Number.isInteger(numeroMax) ||
+        numeroMin < 1 ||
+        numeroMax < numeroMin
+    ) {
+        throw new Error(
+            'El rango de numeración QR debe tener enteros válidos (mínimo >= 1 y máximo >= mínimo).'
+        );
+    }
+
+    const overlapQuery: Record<string, any> = {
+        'qrConfig.rangoHabilitado': true,
+        'qrConfig.numeroMin': { $lte: numeroMax },
+        'qrConfig.numeroMax': { $gte: numeroMin }
+    };
+    if (excludeFormId) {
+        overlapQuery._id = { $ne: excludeFormId };
+    }
+
+    const overlapping = await DynamicForm.findOne(overlapQuery)
+        .select('titulo qrConfig.numeroMin qrConfig.numeroMax')
+        .lean();
+    if (overlapping) {
+        throw new Error(
+            `El rango #${numeroMin} - #${numeroMax} se cruza con "${overlapping.titulo}" (#${overlapping.qrConfig?.numeroMin} - #${overlapping.qrConfig?.numeroMax}). Los números de QR no pueden repetirse.`
+        );
+    }
+
+    let ultimoNumero = numeroMin - 1;
+    if (excludeFormId) {
+        const { minIssued, maxIssued } = await getIssuedQrBounds(excludeFormId);
+        if (minIssued !== null && numeroMin > minIssued) {
+            throw new Error(
+                `No puedes subir el mínimo a #${numeroMin} porque ya se emitió el QR #${minIssued}.`
+            );
+        }
+        if (maxIssued !== null && numeroMax < maxIssued) {
+            throw new Error(
+                `No puedes bajar el máximo a #${numeroMax} porque ya se emitió el QR #${maxIssued}.`
+            );
+        }
+        ultimoNumero = maxIssued !== null ? maxIssued : numeroMin - 1;
+    }
+
+    base.numeroMin = numeroMin;
+    base.numeroMax = numeroMax;
+    base.ultimoNumero = ultimoNumero;
+    return base;
+};
+
 export const uploadFormAsset = async (req: AuthRequest, res: Response) => {
     try {
         const { image, folder } = req.body;
@@ -74,6 +201,7 @@ export const listForms = async (_req: AuthRequest, res: Response) => {
             const st = statsMap.get(String(f._id));
             return {
                 ...f,
+                cuposInfo: computeQrCuposInfo(f),
                 stats: {
                     totalRegistros: st?.totalRegistros || 0,
                     totalRecaudado: Number((st?.totalRecaudado || 0).toFixed(2)),
@@ -94,11 +222,14 @@ export const getFormById = async (req: AuthRequest, res: Response) => {
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ message: 'ID de formulario inválido' });
         }
-        const form = await DynamicForm.findById(id);
+        const form = await DynamicForm.findById(id).lean();
         if (!form) {
             return res.status(404).json({ message: 'Formulario no encontrado' });
         }
-        return res.json(form);
+        return res.json({
+            ...form,
+            cuposInfo: computeQrCuposInfo(form)
+        });
     } catch (error: any) {
         return res.status(500).json({ message: 'Error al obtener formulario', error: error.message });
     }
@@ -139,6 +270,13 @@ export const createForm = async (req: AuthRequest, res: Response) => {
             return res.status(400).json({ message: `La URL '${normalizedSlug}' ya está en uso` });
         }
 
+        let validatedQrConfig;
+        try {
+            validatedQrConfig = await normalizeAndValidateQrConfig(qrConfig);
+        } catch (qrErr: any) {
+            return res.status(400).json({ message: qrErr.message });
+        }
+
         const portadaUrl = await resolveImageAsset(imagenPortada, 'mpoforms_portadas');
         const fondoUrl = await resolveImageAsset(imagenFondo, 'mpoforms_fondos');
 
@@ -157,7 +295,7 @@ export const createForm = async (req: AuthRequest, res: Response) => {
             campos: Array.isArray(campos) ? campos : [],
             entradasConfig: entradasConfig || { habilitado: false, categorias: [] },
             pagoConfig: pagoConfig || { habilitado: false, metodos: [] },
-            qrConfig: qrConfig || { habilitado: true, modo: 'individual' },
+            qrConfig: validatedQrConfig,
             activo: activo !== undefined ? Boolean(activo) : true,
             creadoPor: req.userId
         });
@@ -198,6 +336,14 @@ export const updateForm = async (req: AuthRequest, res: Response) => {
             updates.slug = normalizedSlug;
         }
 
+        if (updates.qrConfig !== undefined) {
+            try {
+                updates.qrConfig = await normalizeAndValidateQrConfig(updates.qrConfig, id);
+            } catch (qrErr: any) {
+                return res.status(400).json({ message: qrErr.message });
+            }
+        }
+
         if (updates.imagenPortada !== undefined) {
             updates.imagenPortada = await resolveImageAsset(updates.imagenPortada, 'mpoforms_portadas');
         }
@@ -209,6 +355,94 @@ export const updateForm = async (req: AuthRequest, res: Response) => {
         return res.json(updated);
     } catch (error: any) {
         return res.status(500).json({ message: 'Error al actualizar formulario', error: error.message });
+    }
+};
+
+export const duplicateForm = async (req: AuthRequest, res: Response) => {
+    try {
+        const { id } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ message: 'ID de formulario inválido' });
+        }
+
+        const source = await DynamicForm.findById(id).lean();
+        if (!source) {
+            return res.status(404).json({ message: 'Formulario origen no encontrado' });
+        }
+
+        const titulo = typeof req.body.titulo === 'string' ? req.body.titulo.trim() : '';
+        if (!titulo) {
+            return res.status(400).json({ message: 'El título del nuevo formulario es obligatorio' });
+        }
+
+        const normalizedSlug = normalizeSlug(req.body.slug || titulo);
+        if (normalizedSlug.length < 3) {
+            return res.status(400).json({ message: 'El slug debe tener al menos 3 caracteres válidos' });
+        }
+
+        const existingSlug = await DynamicForm.findOne({ slug: normalizedSlug });
+        if (existingSlug) {
+            return res.status(400).json({ message: `La URL '${normalizedSlug}' ya está en uso` });
+        }
+
+        const organizador =
+            req.body.organizador !== undefined
+                ? String(req.body.organizador).trim()
+                : source.organizador || '';
+
+        let rawQrConfig: any = {
+            habilitado: source.qrConfig?.habilitado ?? true,
+            modo: source.qrConfig?.modo || 'individual',
+            tituloPase: source.qrConfig?.tituloPase || 'Entrada Digital',
+            rangoHabilitado: source.qrConfig?.rangoHabilitado ?? false
+        };
+
+        if (req.body.qrConfig) {
+            rawQrConfig = {
+                ...rawQrConfig,
+                ...req.body.qrConfig
+            };
+        } else if (source.qrConfig?.rangoHabilitado) {
+            const suggested = await suggestNextQrRange();
+            rawQrConfig.rangoHabilitado = true;
+            rawQrConfig.numeroMin = suggested.numeroMin;
+            rawQrConfig.numeroMax = suggested.numeroMax;
+        }
+
+        let validatedQrConfig;
+        try {
+            validatedQrConfig = await normalizeAndValidateQrConfig(rawQrConfig);
+        } catch (qrErr: any) {
+            return res.status(400).json({ message: qrErr.message });
+        }
+
+        const duplicated = new DynamicForm({
+            slug: normalizedSlug,
+            titulo,
+            organizador,
+            slogan: source.slogan || '',
+            descripcion: source.descripcion || '',
+            fechaEvento: source.fechaEvento || '',
+            lugarEvento: source.lugarEvento || '',
+            horarioEvento: source.horarioEvento || '',
+            imagenPortada: source.imagenPortada || '',
+            imagenFondo: source.imagenFondo || '',
+            colorAcento: source.colorAcento || '#f59e0b',
+            campos: source.campos || [],
+            entradasConfig: source.entradasConfig || { habilitado: false, categorias: [] },
+            pagoConfig: source.pagoConfig || { habilitado: false, metodos: [] },
+            qrConfig: validatedQrConfig,
+            activo: req.body.activo !== undefined ? Boolean(req.body.activo) : source.activo,
+            creadoPor: req.userId
+        });
+
+        await duplicated.save();
+        return res.status(201).json({
+            ...duplicated.toObject(),
+            cuposInfo: computeQrCuposInfo(duplicated)
+        });
+    } catch (error: any) {
+        return res.status(500).json({ message: 'Error al duplicar formulario', error: error.message });
     }
 };
 
@@ -237,7 +471,10 @@ export const getPublicFormBySlug = async (req: Request, res: Response) => {
         if (!form) {
             return res.status(404).json({ message: 'Formulario no encontrado o inactivo' });
         }
-        return res.json(form);
+        return res.json({
+            ...form,
+            cuposInfo: computeQrCuposInfo(form)
+        });
     } catch (error: any) {
         return res.status(500).json({ message: 'Error al cargar el formulario', error: error.message });
     }
@@ -361,22 +598,41 @@ const processTicketSelection = (
     return { entradas, montoTotal, totalTickets };
 };
 
+const countTicketsNeeded = (form: IDynamicForm, totalTickets: number): number => {
+    if (!form.qrConfig?.habilitado) {
+        return 0;
+    }
+    if (form.entradasConfig?.habilitado && totalTickets > 0) {
+        return form.qrConfig.modo === 'unico' ? 1 : totalTickets;
+    }
+    return 1;
+};
+
 const buildIndividualTickets = (
     form: IDynamicForm,
     codigoCompra: string,
     entradas: IEntradaSeleccionada[],
-    totalTickets: number
+    totalTickets: number,
+    startNumeroQr: number | null = null
 ): ITicketQr[] => {
     if (!form.qrConfig?.habilitado) {
         return [];
     }
 
     const tickets: ITicketQr[] = [];
+    let qrOffset = 0;
+    const nextNumeroQr = () => {
+        if (startNumeroQr === null) return undefined;
+        const val = startNumeroQr + qrOffset;
+        qrOffset++;
+        return val;
+    };
 
     if (form.entradasConfig?.habilitado && totalTickets > 0) {
         if (form.qrConfig.modo === 'unico') {
             tickets.push({
                 codigo: `${codigoCompra}-01`,
+                numeroQr: nextNumeroQr(),
                 categoriaNombre: `${totalTickets} entrada(s)`,
                 numero: 1,
                 totalEnCompra: 1,
@@ -390,6 +646,7 @@ const buildIndividualTickets = (
             for (let i = 0; i < ent.cantidad; i++) {
                 tickets.push({
                     codigo: `${codigoCompra}-${String(seq).padStart(2, '0')}`,
+                    numeroQr: nextNumeroQr(),
                     categoriaNombre: ent.nombre,
                     numero: seq,
                     totalEnCompra: totalTickets,
@@ -403,6 +660,7 @@ const buildIndividualTickets = (
 
     tickets.push({
         codigo: `${codigoCompra}-01`,
+        numeroQr: nextNumeroQr(),
         categoriaNombre: form.qrConfig.tituloPase || 'Pase Digital',
         numero: 1,
         totalEnCompra: 1,
@@ -453,6 +711,58 @@ export const submitPublicForm = async (req: Request, res: Response) => {
             }
         }
 
+        const ticketsCountNeeded = countTicketsNeeded(form, processedTickets.totalTickets);
+        let startNumeroQr: number | null = null;
+        let reservedQrCount = 0;
+        let updatedFormAfterReserve: IDynamicForm | null = null;
+
+        if (
+            form.qrConfig?.habilitado &&
+            form.qrConfig?.rangoHabilitado &&
+            typeof form.qrConfig.numeroMin === 'number' &&
+            typeof form.qrConfig.numeroMax === 'number' &&
+            ticketsCountNeeded > 0
+        ) {
+            const { numeroMin, numeroMax } = form.qrConfig;
+            if (typeof form.qrConfig.ultimoNumero !== 'number') {
+                const { maxIssued } = await getIssuedQrBounds(form._id as mongoose.Types.ObjectId);
+                const baseline = maxIssued !== null ? maxIssued : numeroMin - 1;
+                await DynamicForm.updateOne(
+                    { _id: form._id, 'qrConfig.ultimoNumero': null },
+                    { $set: { 'qrConfig.ultimoNumero': baseline } }
+                );
+            }
+
+            updatedFormAfterReserve = await DynamicForm.findOneAndUpdate(
+                {
+                    _id: form._id,
+                    activo: true,
+                    'qrConfig.rangoHabilitado': true,
+                    'qrConfig.ultimoNumero': { $lte: numeroMax - ticketsCountNeeded }
+                },
+                {
+                    $inc: { 'qrConfig.ultimoNumero': ticketsCountNeeded }
+                },
+                { new: true }
+            );
+
+            if (!updatedFormAfterReserve) {
+                const latestForm = await DynamicForm.findById(form._id).lean();
+                const cupos = latestForm ? computeQrCuposInfo(latestForm) : null;
+                const disponibles = cupos?.disponibles ?? 0;
+                return res.status(409).json({
+                    message:
+                        disponibles <= 0
+                            ? 'Este formulario alcanzó el límite máximo de entradas (cupo completo).'
+                            : `Solo quedan ${disponibles} entrada(s) disponible(s) en este formulario.`
+                });
+            }
+
+            startNumeroQr =
+                (updatedFormAfterReserve.qrConfig.ultimoNumero as number) - ticketsCountNeeded + 1;
+            reservedQrCount = ticketsCountNeeded;
+        }
+
         const prefix = form.slug.replace(/[^a-z0-9]/gi, '').slice(0, 4) || 'MPO';
         const codigoCompra = generateUniqueCode(prefix);
 
@@ -460,7 +770,8 @@ export const submitPublicForm = async (req: Request, res: Response) => {
             form,
             codigoCompra,
             processedTickets.entradas,
-            processedTickets.totalTickets
+            processedTickets.totalTickets,
+            startNumeroQr
         );
 
         const submission = new DynamicFormSubmission({
@@ -478,7 +789,17 @@ export const submitPublicForm = async (req: Request, res: Response) => {
             tickets
         });
 
-        await submission.save();
+        try {
+            await submission.save();
+        } catch (saveErr) {
+            if (reservedQrCount > 0) {
+                await DynamicForm.updateOne(
+                    { _id: form._id },
+                    { $inc: { 'qrConfig.ultimoNumero': -reservedQrCount } }
+                ).catch(() => {});
+            }
+            throw saveErr;
+        }
 
         return res.status(201).json({
             message: 'Registro completado exitosamente',
@@ -488,6 +809,7 @@ export const submitPublicForm = async (req: Request, res: Response) => {
             pago: submission.pago,
             tickets: submission.tickets,
             datosResumen: submission.datosResumen,
+            cuposInfo: computeQrCuposInfo(updatedFormAfterReserve || form),
             formulario: {
                 titulo: form.titulo,
                 organizador: form.organizador,
@@ -601,6 +923,21 @@ export const deleteSubmission = async (req: AuthRequest, res: Response) => {
         if (!deleted) {
             return res.status(404).json({ message: 'Registro no encontrado' });
         }
+
+        const parentForm = await DynamicForm.findById(deleted.formularioId).lean();
+        if (
+            parentForm?.qrConfig?.rangoHabilitado &&
+            typeof parentForm.qrConfig.numeroMin === 'number'
+        ) {
+            const { maxIssued } = await getIssuedQrBounds(deleted.formularioId);
+            const nextUltimo =
+                maxIssued !== null ? maxIssued : parentForm.qrConfig.numeroMin - 1;
+            await DynamicForm.updateOne(
+                { _id: deleted.formularioId },
+                { $set: { 'qrConfig.ultimoNumero': nextUltimo } }
+            );
+        }
+
         return res.json({ message: 'Registro eliminado' });
     } catch (error: any) {
         return res.status(500).json({ message: 'Error al eliminar registro', error: error.message });

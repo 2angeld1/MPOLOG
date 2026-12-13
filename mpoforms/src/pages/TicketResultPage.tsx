@@ -17,6 +17,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { formsService } from '../services/api';
 import type { TicketValidationResponse } from '../types/forms';
+import { formatQrNumber } from '../utils/qrFormatting';
 
 export function TicketResultPage() {
   const { codigo } = useParams<{ codigo: string }>();
@@ -154,11 +155,20 @@ export function TicketResultPage() {
               >
                 {data.ticket.usado ? 'Pase Ya Utilizado' : 'Pase Válido'}
               </div>
-              <div className="text-xs text-slate-300">
-                Código:{' '}
-                <span className="font-mono font-bold text-white">{data.ticket.codigo}</span>
-                {' • '}Compra:{' '}
-                <span className="font-mono text-amber-300">{data.submission.codigoCompra}</span>
+              <div className="text-xs text-slate-300 flex flex-wrap items-center gap-1.5">
+                {data.ticket.numeroQr !== undefined && (
+                  <span className="font-mono font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    QR {formatQrNumber(data.ticket.numeroQr)}
+                  </span>
+                )}
+                <span>
+                  Código:{' '}
+                  <span className="font-mono font-bold text-white">{data.ticket.codigo}</span>
+                </span>
+                <span>
+                  • Compra:{' '}
+                  <span className="font-mono text-amber-300">{data.submission.codigoCompra}</span>
+                </span>
               </div>
               {data.ticket.usado && data.ticket.fechaUso && (
                 <div className="text-xs text-red-200/80 mt-0.5">

@@ -17,7 +17,8 @@ import {
 import toast from 'react-hot-toast';
 import { QrCodeBox } from '../components/QrCodeBox';
 import { fileToBase64, formsService } from '../services/api';
-import type { DynamicForm, TicketQr } from '../types/forms';
+import type { DynamicForm, QrCuposInfo, TicketQr } from '../types/forms';
+import { formatQrNumber } from '../utils/qrFormatting';
 
 interface SubmitSuccessState {
   codigoCompra: string;
@@ -26,6 +27,7 @@ interface SubmitSuccessState {
   pago: { metodo?: string; comprobanteUrl?: string };
   tickets: TicketQr[];
   datosResumen: { campoId: string; label: string; valor: any }[];
+  cuposInfo?: QrCuposInfo | null;
   formulario: {
     titulo: string;
     organizador?: string;
@@ -136,10 +138,23 @@ export function PublicFormPage() {
     }
   };
 
+  const remainingIndividualCap =
+    form?.cuposInfo?.rangoHabilitado && form.qrConfig?.modo !== 'unico'
+      ? form.cuposInfo.disponibles
+      : null;
+
   const updateCantidad = (catId: string, delta: number, max = 50) => {
     setCantidades((prev) => {
       const current = prev[catId] || 0;
-      const next = Math.max(0, Math.min(max, current + delta));
+      let next = Math.max(0, Math.min(max, current + delta));
+      if (delta > 0 && remainingIndividualCap !== null) {
+        const otherTotal = Object.entries(prev).reduce(
+          (sum, [k, v]) => (k === catId ? sum : sum + (v || 0)),
+          0
+        );
+        const allowedForThis = Math.max(0, remainingIndividualCap - otherTotal);
+        next = Math.min(next, allowedForThis);
+      }
       return { ...prev, [catId]: next };
     });
   };
@@ -173,6 +188,15 @@ export function PublicFormPage() {
         toast.error('Selecciona al menos una entrada');
         return;
       }
+      if (remainingIndividualCap !== null && totalEntradas > remainingIndividualCap) {
+        toast.error(`Solo quedan ${remainingIndividualCap} entrada(s) disponible(s)`);
+        return;
+      }
+    }
+
+    if (form.cuposInfo?.rangoHabilitado && form.cuposInfo.agotado) {
+      toast.error('Este formulario alcanzó su límite máximo de entradas');
+      return;
     }
 
     if (form.pagoConfig?.habilitado) {
@@ -196,6 +220,9 @@ export function PublicFormPage() {
           : {}
       });
       setResult(res);
+      if (res.cuposInfo !== undefined) {
+        setForm((prev) => (prev ? { ...prev, cuposInfo: res.cuposInfo } : prev));
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       toast.success('¡Registro completado!');
     } catch (err: any) {
@@ -306,13 +333,21 @@ export function PublicFormPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {result.tickets.map((t) => {
                       const qrUrl = `${window.location.origin}/validar/${t.codigo}`;
+                      const qrNumLabel = formatQrNumber(t.numeroQr);
                       return (
                         <div
                           key={t.codigo}
                           className="bg-slate-950/90 border border-slate-800 rounded-2xl p-5 flex flex-col items-center text-center"
                         >
-                          <div className="text-[11px] uppercase tracking-wider font-bold text-amber-400 mb-1">
-                            Entrada {t.numero} de {t.totalEnCompra}
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="text-[11px] uppercase tracking-wider font-bold text-amber-400">
+                              Entrada {t.numero} de {t.totalEnCompra}
+                            </span>
+                            {qrNumLabel && (
+                              <span className="text-[11px] font-mono font-black px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                QR {qrNumLabel}
+                              </span>
+                            )}
                           </div>
                           <div className="text-sm font-bold text-white mb-4">
                             {t.categoriaNombre}
@@ -320,8 +355,8 @@ export function PublicFormPage() {
                           <QrCodeBox
                             value={qrUrl}
                             size={170}
-                            fileName={`entrada-${t.codigo}`}
-                            label={t.codigo}
+                            fileName={`entrada-${qrNumLabel ? qrNumLabel.replace('#', '') + '-' : ''}${t.codigo}`}
+                            label={qrNumLabel ? `${qrNumLabel} • ${t.codigo}` : t.codigo}
                           />
                         </div>
                       );
@@ -392,7 +427,24 @@ export function PublicFormPage() {
                     )}
                   </div>
                 )}
+
+                {form.cuposInfo?.rangoHabilitado && !form.cuposInfo.agotado && (
+                  <div className="inline-flex items-center gap-2 text-xs font-semibold px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                    Cupos disponibles: {form.cuposInfo.disponibles} de {form.cuposInfo.capacidadTotal}
+                  </div>
+                )}
               </div>
+
+              {form.cuposInfo?.rangoHabilitado && form.cuposInfo.agotado ? (
+                <div className="p-6 rounded-2xl bg-red-500/10 border border-red-500/30 text-center space-y-2">
+                  <AlertCircle className="w-10 h-10 text-red-400 mx-auto" />
+                  <h2 className="text-lg font-bold text-white">Cupo Completo</h2>
+                  <p className="text-sm text-slate-300">
+                    Este formulario ya alcanzó el máximo de {form.cuposInfo.capacidadTotal} entradas permitidas ({formatQrNumber(form.cuposInfo.numeroMin)} – {formatQrNumber(form.cuposInfo.numeroMax)}).
+                  </p>
+                </div>
+              ) : (
+                <>
 
               {/* Campos dinámicos */}
               {form.campos.length > 0 && (
@@ -600,7 +652,12 @@ export function PublicFormPage() {
                             />
                             <button
                               type="button"
-                              disabled={isLocked}
+                              disabled={
+                                isLocked ||
+                                (remainingIndividualCap !== null &&
+                                  totalEntradas >= remainingIndividualCap) ||
+                                (cat.maxPorCompra !== undefined && qty >= cat.maxPorCompra)
+                              }
                               onClick={() => updateCantidad(cat.id, 1, cat.maxPorCompra)}
                               className="w-9 h-9 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-30 disabled:bg-slate-800 flex items-center justify-center text-slate-950 disabled:text-slate-500 cursor-pointer"
                             >
@@ -695,6 +752,8 @@ export function PublicFormPage() {
                 <Send className="w-4 h-4" />
                 {submitting ? 'Enviando registro...' : 'Completar Registro'}
               </button>
+                </>
+              )}
             </form>
           )}
         </div>

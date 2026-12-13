@@ -5,6 +5,7 @@ import {
     createForm,
     deleteForm,
     deleteSubmission,
+    duplicateForm,
     getFormById,
     getPublicFormBySlug,
     getPublicPassByCode,
@@ -35,6 +36,7 @@ router.post('/validar/:codigo/confirmar', confirmTicketQr);
 router.get('/', listForms);
 router.post('/', createForm);
 router.get('/:id', getFormById);
+router.post('/:id/duplicate', duplicateForm);
 router.put('/:id', updateForm);
 router.delete('/:id', deleteForm);
 router.get('/:id/registros', listSubmissionsByForm);
